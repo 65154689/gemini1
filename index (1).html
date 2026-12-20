@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>都市奇遇錄：都會擴充版（跨裝置版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #070b14; color: #f8fafc;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+      font-size: clamp(14px, 1.05vw, 16px);
+      overscroll-behavior: none;
+    }
+    #worldCanvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: crosshair; }
+    .glass-panel {
+      background: rgba(10, 16, 30, 0.8);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    }
+    .game-btn { transition: transform 0.1s ease, opacity 0.15s ease; touch-action: manipulation; }
+    .game-btn:active:not(:disabled) { transform: scale(0.92); }
+    .game-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.8); }
+      50% { box-shadow: 0 0 14px 4px rgba(251, 191, 36, 0.45); }
+    }
+    .interact-ready { animation: pulseGlow 1.3s infinite; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+
+    .safe-top { top: calc(8px + var(--sat)); }
+    .safe-top-sub { top: calc(48px + var(--sat)); }
+    .safe-bottom-left { bottom: calc(14px + var(--sab)); left: calc(14px + var(--sal)); }
+    .safe-bottom-right { bottom: calc(14px + var(--sab)); right: calc(14px + var(--sar)); }
+
+    @media (hover: hover) and (pointer: fine) {
+      #joystickBase { opacity: 0.55; }
+      #joystickBase:hover { opacity: 0.9; }
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden bg-[#070b14] text-slate-100">
+  <canvas id="worldCanvas"></canvas>
+
+  <!-- 頂部極簡半透明膠囊狀態列 -->
+  <header class="fixed safe-top left-2 right-2 z-20 flex items-center justify-between gap-2 pointer-events-none" style="left:calc(8px + var(--sal));right:calc(8px + var(--sar));">
+    <div class="glass-panel pointer-events-auto h-[36px] px-3 rounded-full flex items-center gap-2 text-[11px] sm:text-xs font-bold max-w-[85vw] overflow-hidden whitespace-nowrap">
+      <span class="text-amber-300 font-black">Lv.<span id="hudLv">1</span></span>
+      <div class="flex items-center gap-1">
+        <span class="text-rose-400 text-[10px]">HP</span>
+        <div class="w-12 sm:w-20 h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div id="hudHpBar" class="h-full bg-gradient-to-r from-rose-500 to-red-400 transition-all duration-150" style="width:100%"></div>
+        </div>
+      </div>
+      <span class="text-amber-300 font-black">🪙<span id="hudGold">300</span></span>
+      <button id="btnCycleTime" class="px-1.5 py-0.5 rounded-full bg-slate-800/90 border border-amber-400/35 text-[10px] sm:text-[11px] text-amber-200" title="切換時段">🌅早</button>
+      <span id="hudCarLamp" class="text-[11px] text-cyan-300">🚶</span>
+      <span id="hudDistrict" class="text-slate-200 truncate max-w-[86px] sm:max-w-[180px]">都市</span>
+    </div>
+    <button id="btnSystem" class="game-btn glass-panel pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center text-xs" title="設定與存檔">⚙️</button>
+  </header>
+
+  <!-- 右上角可收合迷你小地圖 -->
+  <div id="minimapWrapper" class="fixed safe-top-sub z-20 glass-panel rounded-lg p-1 opacity-90" style="right:calc(8px + var(--sar));">
+    <div class="flex items-center justify-between text-[9px] text-slate-300 px-0.5 mb-0.5">
+      <span>地圖 (M)</span>
+      <button id="btnToggleMap" class="text-cyan-300 font-black">收</button>
+    </div>
+    <canvas id="minimapCanvas" width="88" height="64" class="rounded block bg-[#070b14]"></canvas>
+  </div>
+
+  <!-- 室內樓層切換膠囊列 -->
+  <div id="indoorFloorHud" class="hidden fixed safe-top-sub z-20 glass-panel rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-black" style="left:calc(8px + var(--sal));">
+    <span id="indoorFloorBadge" class="text-amber-300 px-1">1F</span>
+    <button id="btnFloorUp" class="game-btn px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950">⬆</button>
+    <button id="btnFloorDown" class="game-btn px-2 py-0.5 rounded-full bg-sky-500 text-white">⬇</button>
+    <button id="btnExitBuilding" class="game-btn px-2 py-0.5 rounded-full bg-rose-600 text-white">🚪出</button>
+  </div>
+
+  <!-- 吐司提示 -->
+  <div id="toastBanner" class="hidden fixed safe-top-sub left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3.5 py-1 rounded-full bg-slate-950/92 border border-amber-400/50 text-amber-200 text-[12px] font-bold shadow-lg whitespace-nowrap max-w-[90vw] truncate"></div>
+
+  <!-- 左下角半透明虛擬搖桿（手機觸控主力，桌機也可拖曳） -->
+  <div id="joystickBase" class="fixed safe-bottom-left z-20 w-[82px] h-[82px] sm:w-[92px] sm:h-[92px] rounded-full bg-slate-900/50 border border-cyan-400/45 flex items-center justify-center touch-none backdrop-blur-sm">
+    <div id="joystickKnob" class="w-9 h-9 rounded-full bg-cyan-400/80 border border-cyan-100/80 shadow-md pointer-events-none"></div>
+  </div>
+
+  <!-- 右下角浮動按鈕群 -->
+  <div class="fixed safe-bottom-right z-20 flex flex-col items-end gap-2">
+    <div class="flex items-center gap-1.5">
+      <button id="btnCarToggle" class="hidden game-btn glass-panel w-[44px] h-[44px] rounded-full flex items-center justify-center text-base border-cyan-400/60" title="上車/停車">🚘</button>
+      <button id="btnQuickHeal" class="game-btn glass-panel w-[44px] h-[44px] rounded-full flex items-center justify-center text-sm relative" title="快速補血 (Q)">
+        <span>🧪</span>
+        <span id="quickHealCount" class="absolute -top-1 -right-1 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-black">0</span>
+      </button>
+      <button id="btnOpenStats" class="game-btn glass-panel w-[44px] h-[44px] rounded-full flex items-center justify-center text-sm relative" title="屬性配點">
+        <span>✨</span>
+        <span id="statPointBadge" class="hidden absolute -top-1 -right-1 px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black">0</span>
+      </button>
+      <button id="btnOpenBag" class="game-btn glass-panel w-[44px] h-[44px] rounded-full flex items-center justify-center text-sm" title="背包與車輛欄">🎒</button>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btnPatrolFight" class="game-btn w-[46px] h-[46px] rounded-full bg-rose-600/85 border border-rose-300/50 text-white flex items-center justify-center text-base shadow-lg" title="巡邏戰鬥">⚔️</button>
+      <button id="btnInteract" class="game-btn w-[58px] h-[58px] rounded-full bg-slate-800/80 border-2 border-slate-500/50 text-white flex flex-col items-center justify-center text-base shadow-xl opacity-65" title="互動 (Space / E)">
+        <span id="interactIcon">🔍</span>
+        <span id="interactMiniText" class="text-[9px] font-black leading-none mt-0.5 hidden">互動</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 建築/商店/展覽/試煉魔塔互動視窗 -->
+  <div id="buildingModal" class="hidden fixed inset-0 z-40 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-md rounded-2xl p-4 flex flex-col gap-2.5 max-h-[84vh] border border-cyan-400/35">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="bldgModalIcon" class="text-2xl shrink-0">🏙️</span>
+          <div class="min-w-0">
+            <h3 id="bldgModalTitle" class="text-[15px] font-black text-white truncate">建築</h3>
+            <p id="bldgModalDesc" class="text-[11px] text-slate-400 truncate">說明</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="px-2 py-0.5 rounded-full bg-amber-950/90 border border-amber-400/40 text-amber-300 font-black text-[11px]">🪙 <span id="bldgModalGold">0</span></span>
+          <button id="btnCloseBldgModal" class="game-btn w-7 h-7 rounded-full bg-slate-800 text-xs font-bold">✕</button>
+        </div>
+      </div>
+      <div id="bldgModalBody" class="overflow-y-auto space-y-2 pr-1 flex-1 text-[12px]"></div>
+    </div>
+  </div>
+
+  <!-- 突發事件視窗 -->
+  <div id="eventModal" class="hidden fixed inset-0 z-40 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-sm rounded-2xl p-4 flex flex-col gap-2.5 border border-amber-400/45">
+      <div class="flex items-center gap-2">
+        <span id="eventIcon" class="text-2xl">⚡</span>
+        <div>
+          <span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">突發事件</span>
+          <h3 id="eventTitle" class="text-[15px] font-black text-white">事件</h3>
+        </div>
+      </div>
+      <p id="eventDesc" class="text-[12px] text-slate-200 leading-relaxed bg-slate-900/80 p-2.5 rounded-xl border border-slate-800"></p>
+      <div id="eventChoices" class="flex flex-col gap-1.5"></div>
+    </div>
+  </div>
+
+  <!-- 回合制戰鬥視窗 -->
+  <div id="battleModal" class="hidden fixed inset-0 z-50 bg-black/82 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-md rounded-2xl p-4 flex flex-col gap-2.5 max-h-[88vh] border border-rose-500/40">
+      <div class="flex items-center justify-between text-[11px]">
+        <div class="flex items-center gap-1.5">
+          <span id="batTag" class="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300 font-black">遭遇戰</span>
+          <span id="batZoneTag" class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-black">街區</span>
+        </div>
+        <span class="text-slate-400 font-bold">回合 <strong id="batTurn" class="text-white">1</strong></span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-[11px]">
+        <div class="bg-slate-900/90 border border-cyan-500/30 rounded-xl p-2">
+          <div class="flex justify-between font-black text-cyan-300"><span>🧑 旅人</span><span>Lv.<span id="batPlayerLv">1</span></span></div>
+          <div class="mt-1 w-full h-1.5 rounded-full bg-slate-800 overflow-hidden"><div id="batPlayerHpBar" class="h-full bg-emerald-400" style="width:100%"></div></div>
+          <div class="mt-1 flex justify-between text-slate-300"><span>HP <strong id="batPlayerHpText">150</strong></span><span>MP <strong id="batPlayerMpText">70</strong></span></div>
+        </div>
+        <div class="bg-slate-900/90 border border-rose-500/35 rounded-xl p-2">
+          <div class="flex justify-between font-black text-rose-300 truncate"><span id="batEnemyName" class="truncate">敵人</span><span id="batEnemyAvatar">👾</span></div>
+          <div class="mt-1 w-full h-1.5 rounded-full bg-slate-800 overflow-hidden"><div id="batEnemyHpBar" class="h-full bg-rose-500" style="width:100%"></div></div>
+          <div class="mt-1 flex justify-between text-slate-300"><span>HP <strong id="batEnemyHpText">80</strong></span><span>ATK <strong id="batEnemyAtkText">14</strong></span></div>
+        </div>
+      </div>
+      <div id="batLog" class="bg-slate-950/90 border border-slate-800 rounded-xl p-2 h-24 overflow-y-auto space-y-1 text-[11px]"></div>
+      <div id="batActionRow" class="grid grid-cols-2 gap-1.5">
+        <button id="btnBatAtk" class="game-btn py-2 rounded-xl bg-rose-500 text-white font-black text-xs">⚔️ 攻擊</button>
+        <button id="btnBatSkill" class="game-btn py-2 rounded-xl bg-indigo-500 text-white font-black text-xs">⚡ 破甲(15MP)</button>
+        <button id="btnBatItem" class="game-btn py-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs">🧪 道具</button>
+        <button id="btnBatRun" class="game-btn py-2 rounded-xl bg-slate-700 text-white font-black text-xs">🏃 逃跑</button>
+      </div>
+      <div id="batResultBox" class="hidden bg-slate-900/95 border border-amber-400/40 rounded-xl p-2.5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div id="batResultTitle" class="font-black text-xs text-amber-300">戰鬥結束</div>
+          <div id="batResultDesc" class="text-[11px] text-slate-300 truncate"></div>
+        </div>
+        <button id="btnCloseBattle" class="game-btn px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-black text-xs shrink-0">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 屬性分配視窗 -->
+  <div id="statsModal" class="hidden fixed inset-0 z-40 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-sm rounded-2xl p-4 flex flex-col gap-2 border border-indigo-400/40">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+        <h3 class="text-[15px] font-black text-indigo-300">✨ 屬性分配</h3>
+        <button id="btnCloseStats" class="game-btn w-7 h-7 rounded-full bg-slate-800 text-xs font-bold">✕</button>
+      </div>
+      <div class="flex items-center justify-between bg-indigo-950/50 rounded-xl px-3 py-1.5 text-[12px] font-black">
+        <span>可用屬性點</span><span id="statAvailablePts" class="text-amber-300 text-sm">0</span>
+      </div>
+      <div id="statAllocationList" class="space-y-1.5 text-[12px]"></div>
+      <div id="statSummaryGrid" class="grid grid-cols-2 gap-1.5 bg-slate-900/80 rounded-xl p-2 text-[11px]"></div>
+    </div>
+  </div>
+
+  <!-- 背包與車輛欄視窗 -->
+  <div id="bagModal" class="hidden fixed inset-0 z-40 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-md rounded-2xl p-4 flex flex-col gap-2 max-h-[84vh] border border-emerald-400/40">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+        <h3 class="text-[15px] font-black text-emerald-300">🎒 背包與車輛欄</h3>
+        <button id="btnCloseBag" class="game-btn w-7 h-7 rounded-full bg-slate-800 text-xs font-bold">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="btnBagTabItems" class="game-btn py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs">🧰 道具/裝備</button>
+        <button id="btnBagTabCars" class="game-btn py-1.5 rounded-xl bg-slate-800 text-cyan-200 border border-cyan-500/35 font-black text-xs">🚘 車輛欄/保險</button>
+      </div>
+      <div id="bagEquipInfo" class="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-900/80 rounded-xl p-2"></div>
+      <div id="bagItemList" class="overflow-y-auto space-y-1.5 pr-1 flex-1 text-[12px]"></div>
+      <div id="bagCarPanel" class="hidden overflow-y-auto space-y-2 pr-1 flex-1 text-[12px]"></div>
+    </div>
+  </div>
+
+  <!-- 系統視窗 -->
+  <div id="sysModal" class="hidden fixed inset-0 z-40 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-sm rounded-2xl p-4 flex flex-col gap-2.5 border border-slate-600/50">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+        <h3 class="text-[15px] font-black text-white">⚙️ 系統與操作指南</h3>
+        <button id="btnCloseSys" class="game-btn w-7 h-7 rounded-full bg-slate-800 text-xs font-bold">✕</button>
+      </div>
+      <div class="bg-slate-900/80 rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1 leading-relaxed">
+        <p>• <strong class="text-cyan-300">跨裝置操作</strong>：桌機可用 WASD/方向鍵、點擊地圖尋路、Space/E 互動、Q 補血、M 縮放地圖；手機可用左下搖桿與右下按鍵。</p>
+        <p>• <strong class="text-amber-300">時段與夜市</strong>：切換早/午/晚；夜市於午/晚開攤，早餐店有熱騰騰包子。</p>
+        <p>• <strong class="text-rose-300">開車撞人罰款</strong>：開車撞到行人會依是否投保扣款或罰款，未投保罰金更重。</p>
+        <p>• <strong class="text-teal-300">會展與魔塔</strong>：會展每 300 秒輪替；魔塔 1F–3F 清完小 Boss 才可挑戰頂層大 Boss。</p>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="btnSound" class="game-btn py-2 rounded-xl bg-slate-700 text-white font-bold text-xs">🔊 音效</button>
+        <button id="btnManualSave" class="game-btn py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">💾 存檔</button>
+        <button id="btnResetGame" class="game-btn py-2 rounded-xl bg-rose-600 text-white font-bold text-xs">🔄 重來</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 破關視窗 -->
+  <div id="winModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="glass-panel w-full max-w-xs rounded-2xl p-4 text-center space-y-2.5 border border-amber-400/50">
+      <div class="text-4xl">👑</div>
+      <h3 class="text-base font-black text-amber-300">試煉魔塔大 Boss 已擊敗！</h3>
+      <p id="winSummaryText" class="text-[12px] text-slate-200"></p>
+      <div class="flex gap-2 justify-center">
+        <button id="btnContinueExplore" class="game-btn px-3 py-2 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs">繼續探索</button>
+        <button id="btnWinRestart" class="game-btn px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs">全新開局</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const soundEngine = (() => {
+        let ctx = null, muted = false;
+        function ensure() {
+          if (muted) return null;
+          if (!ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) ctx = new AC();
+          }
+          if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+          return ctx;
+        }
+        function tone(f, d, type = 'sine', v = 0.05, delay = 0) {
+          const c = ensure(); if (!c) return;
+          try {
+            const now = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
+            o.type = type; o.frequency.setValueAtTime(f, now);
+            g.gain.setValueAtTime(v, now); g.gain.exponentialRampToValueAtTime(0.0001, now + d);
+            o.connect(g); g.connect(c.destination); o.start(now); o.stop(now + d);
+          } catch (_) {}
+        }
+        return {
+          toggleMute: () => (muted = !muted),
+          interact: () => { tone(520, 0.07); tone(780, 0.09, 'sine', 0.05, 0.06); },
+          elevator: () => { tone(392, 0.09); tone(587, 0.13, 'sine', 0.05, 0.1); },
+          coin: () => { tone(980, 0.06); tone(1318, 0.11, 'sine', 0.05, 0.05); },
+          hit: () => tone(145, 0.12, 'sawtooth', 0.06),
+          skill: () => { tone(360, 0.08, 'square', 0.04); tone(680, 0.14, 'sawtooth', 0.04, 0.05); },
+          levelUp: () => {
+            tone(523, 0.09, 'triangle', 0.06, 0);
+            tone(659, 0.09, 'triangle', 0.06, 0.08);
+            tone(784, 0.09, 'triangle', 0.06, 0.16);
+            tone(1046, 0.2, 'triangle', 0.07, 0.24);
+          }
+        };
+      })();
+
+      const WORLD_W = 2800, WORLD_H = 2100, ROOM_W = 860, ROOM_H = 540;
+      const TIME_MODES = [
+        { id: 'morning', label: '🌅早', name: '清晨', overlay: 'rgba(251,191,36,0.06)' },
+        { id: 'day', label: '☀️午', name: '白天', overlay: 'rgba(0,0,0,0)' },
+        { id: 'night', label: '🌙晚', name: '夜晚', overlay: 'rgba(9,16,38,0.34)' }
+      ];
+
+      const ROADS = [
+        { x: 0, y: 340, w: 2800, h: 150 }, { x: 0, y: 980, w: 2800, h: 160 }, { x: 0, y: 1620, w: 2800, h: 150 },
+        { x: 360, y: 0, w: 150, h: 2100 }, { x: 1280, y: 0, w: 170, h: 2100 }, { x: 2140, y: 0, w: 155, h: 2100 }
+      ];
+      const SIDEWALKS = [
+        { x: 0, y: 314, w: 2800, h: 26 }, { x: 0, y: 490, w: 2800, h: 26 }, { x: 0, y: 954, w: 2800, h: 26 },
+        { x: 0, y: 1140, w: 2800, h: 26 }, { x: 0, y: 1594, w: 2800, h: 26 }, { x: 0, y: 1770, w: 2800, h: 26 },
+        { x: 334, y: 0, w: 26, h: 2100 }, { x: 510, y: 0, w: 26, h: 2100 }, { x: 1254, y: 0, w: 26, h: 2100 },
+        { x: 1450, y: 0, w: 26, h: 2100 }, { x: 2114, y: 0, w: 26, h: 2100 }, { x: 2295, y: 0, w: 26, h: 2100 }
+      ];
+      const CROSSWALKS = [
+        { x: 360, y: 340, w: 150, h: 150 }, { x: 1280, y: 340, w: 170, h: 150 }, { x: 2140, y: 340, w: 155, h: 150 },
+        { x: 360, y: 980, w: 150, h: 160 }, { x: 1280, y: 980, w: 170, h: 160 }, { x: 2140, y: 980, w: 155, h: 160 },
+        { x: 360, y: 1620, w: 150, h: 150 }, { x: 1280, y: 1620, w: 170, h: 150 }, { x: 2140, y: 1620, w: 155, h: 150 }
+      ];
+      const ZONES = [
+        { x: 545, y: 530, w: 700, h: 410, kind: 'residential', label: '🏠 北區住宅區', fill: 'rgba(139,92,246,0.13)', stroke: 'rgba(192,132,252,0.42)', textColor: '#e9d5ff' },
+        { x: 1485, y: 530, w: 620, h: 410, kind: 'park', label: '🌳 中央公園', fill: 'rgba(16,185,129,0.15)', stroke: 'rgba(52,211,153,0.45)', textColor: '#a7f3d0' },
+        { x: 545, y: 1180, w: 700, h: 405, kind: 'residential', label: '🏠 南區住宅區', fill: 'rgba(139,92,246,0.13)', stroke: 'rgba(192,132,252,0.42)', textColor: '#e9d5ff' }
+      ];
+      const PARKING_LOTS = [{ x: 1485, y: 1180, w: 235, h: 175, label: '🅿️ 專用停車場' }];
+      const TREES = [
+        { x: 1545, y: 620 }, { x: 1775, y: 645 }, { x: 1995, y: 610 }, { x: 1645, y: 830 }, { x: 1915, y: 835 },
+        { x: 590, y: 890 }, { x: 1180, y: 890 }, { x: 590, y: 1525 }, { x: 1180, y: 1525 }
+      ];
+
+      const BUILDINGS = [
+        { id: 'police', kind: 'police', style: 'police', maxFloors: 2, hasIndoor: true, name: '都市中央警察局', sign: '🚓 警局(2F)', emoji: '🚓', color: '#38bdf8', x: 70, y: 75, w: 210, h: 165, doorX: 175, doorY: 280, radius: 105, desc: '1F 違停罰款領車、2F 教化室' },
+        { id: 'hospital', kind: 'hospital', style: 'hospital', maxFloors: 2, hasIndoor: true, name: '聖心綜合醫院', sign: '🏥 醫院(2F)', emoji: '🏥', color: '#f43f5e', x: 545, y: 75, w: 195, h: 165, doorX: 642, doorY: 280, radius: 105, desc: '1F 急診室、2F 體檢藥劑' },
+        { id: 'breakfast', kind: 'breakfast', style: 'breakfast', maxFloors: 1, hasIndoor: false, name: '晨光早餐店', sign: '🥐 早餐店(包子)', emoji: '🥐', color: '#fbbf24', x: 765, y: 75, w: 175, h: 165, doorX: 852, doorY: 280, radius: 100, desc: '熱騰騰包子補血加屬性，清晨早鳥有額外加成' },
+        { id: 'restaurant', kind: 'restaurant', style: 'restaurant', maxFloors: 1, hasIndoor: false, name: '鼎味餐廳', sign: '🍽️ 餐廳', emoji: '🍽️', color: '#fb923c', x: 965, y: 75, w: 195, h: 165, doorX: 1062, doorY: 280, radius: 100, desc: '高回血＋攻防 Buff 套餐' },
+        { id: 'fire_station', kind: 'fire_station', style: 'fire', maxFloors: 1, hasIndoor: false, name: '第一消防局', sign: '🚒 消防局', emoji: '🚒', color: '#ef4444', x: 1485, y: 75, w: 195, h: 165, doorX: 1582, doorY: 280, radius: 102, desc: '防災增益與體能應變特訓' },
+        { id: 'library', kind: 'library', style: 'library', maxFloors: 3, hasIndoor: true, name: '市立圖書館', sign: '📚 圖書館(3F)', emoji: '📚', color: '#a855f7', x: 1705, y: 75, w: 195, h: 165, doorX: 1802, doorY: 280, radius: 102, desc: '1F 雜誌、2F 書庫、3F 禁書密室' },
+        { id: 'market', kind: 'market', style: 'market', maxFloors: 1, hasIndoor: false, name: '中央市場', sign: '🛒 市場', emoji: '🛒', color: '#10b981', x: 2330, y: 75, w: 220, h: 165, doorX: 2440, doorY: 280, radius: 102, desc: '買賣各類補品、戰鬥道具與裝備' },
+        { id: 'convenience', kind: 'convenience', style: 'convenience', maxFloors: 1, hasIndoor: false, name: '星夜便利商店', sign: '🏪 便利店', emoji: '🏪', color: '#22d3ee', x: 70, y: 540, w: 215, h: 150, doorX: 318, doorY: 615, radius: 102, desc: '24H 飲料、急救包與戰術補給' },
+        { id: 'gym', kind: 'gym', style: 'gym', maxFloors: 2, hasIndoor: true, name: 'IRON PULSE 健身房', sign: '🏋️ 健身房(2F)', emoji: '🏋️', color: '#6366f1', x: 70, y: 730, w: 215, h: 165, doorX: 318, doorY: 810, radius: 105, desc: '1F–2F 室內多種訓練器材專屬劇情' },
+        { id: 'cyber_cafe', kind: 'cyber_cafe', style: 'cyber', maxFloors: 1, hasIndoor: false, name: '極速電競網咖', sign: '🖥️ 網咖', emoji: '🖥️', color: '#38bdf8', x: 70, y: 1185, w: 215, h: 155, doorX: 318, doorY: 1260, radius: 102, desc: '開台練反應，+AGI / +INT' },
+        { id: 'barber_shop', kind: 'barber_shop', style: 'barber', maxFloors: 1, hasIndoor: false, name: '紳士理髮店', sign: '💈 理髮店', emoji: '💈', color: '#f43f5e', x: 70, y: 1380, w: 215, h: 155, doorX: 318, doorY: 1455, radius: 102, desc: '造型煥新，提升氣場與敏捷' },
+        { id: 'real_estate', kind: 'real_estate', style: 'estate', maxFloors: 1, hasIndoor: false, name: '御景售樓中心', sign: '🏙️ 售樓中心', emoji: '🏙️', color: '#eab308', x: 2330, y: 540, w: 225, h: 160, doorX: 2295, doorY: 620, radius: 104, desc: '投資都市地產，領取租金與最大 HP' },
+        { id: 'car_dealer', kind: 'car_dealer', style: 'car_dealer', reqLv: 4, maxFloors: 1, hasIndoor: false, name: '全能車廠', sign: '🏎️ 車廠(Lv.4)', emoji: '🏎️', color: '#f59e0b', x: 2330, y: 740, w: 225, h: 160, doorX: 2295, doorY: 820, radius: 104, desc: 'Lv.4 開放購車（5款）與投保' },
+        { id: 'dept_store', kind: 'dept_store', style: 'dept', maxFloors: 3, hasIndoor: true, name: '星光百貨公司', sign: '🏬 百貨(3F)', emoji: '🏬', color: '#ec4899', x: 610, y: 585, w: 205, h: 155, doorX: 712, doorY: 775, radius: 102, desc: '1F 禮品、2F 服飾、3F 彩妝' },
+        { id: 'night_market', kind: 'night_market', style: 'night_market', maxFloors: 1, hasIndoor: false, name: '星火限時夜市小吃攤', sign: '🏮 夜市(午/晚)', emoji: '🏮', color: '#f97316', x: 855, y: 585, w: 215, h: 150, doorX: 962, doorY: 770, radius: 102, desc: '午/晚開攤：肉包、臭豆腐、套圈圈抽獎' },
+        { id: 'figure_shop', kind: 'figure_shop', style: 'figure', maxFloors: 1, hasIndoor: false, name: '秋葉公仔店', sign: '🧸 公仔店', emoji: '🧸', color: '#34d399', x: 1510, y: 560, w: 195, h: 145, doorX: 1607, doorY: 738, radius: 100, desc: '進店不自動扣錢，可自由選購收藏品' },
+        { id: 'clothing_store', kind: 'clothing_store', style: 'clothing', maxFloors: 1, hasIndoor: false, name: '風尚衣服店', sign: '👗 衣服店', emoji: '👗', color: '#fb7185', x: 1765, y: 1185, w: 195, h: 145, doorX: 1862, doorY: 1362, radius: 100, desc: '販售服裝裝備提升防禦與生命' },
+        { id: 'cosmetic_shop', kind: 'cosmetic_shop', style: 'cosmetic', maxFloors: 1, hasIndoor: false, name: '璀璨化妝品店', sign: '💄 化妝品', emoji: '💄', color: '#e879f9', x: 1765, y: 1375, w: 195, h: 140, doorX: 1862, doorY: 1545, radius: 100, desc: '美妝保養提供魅力與屬性加成' },
+        { id: 'stadium', kind: 'stadium', style: 'stadium', maxFloors: 1, hasIndoor: false, name: '巨蛋體育館', sign: '🏟️ 體育館', emoji: '🏟️', color: '#06b6d4', x: 760, y: 1245, w: 265, h: 175, doorX: 892, doorY: 1450, radius: 112, desc: '體能聯賽、爆發訓練與獎金' },
+        { id: 'expo_hall', kind: 'expo_hall', style: 'expo', maxFloors: 3, hasIndoor: true, name: '松貿會展中心', sign: '🏛️ 會展(3F)', emoji: '🏛️', color: '#2dd4bf', x: 1485, y: 1410, w: 270, h: 175, doorX: 1620, doorY: 1612, radius: 115, desc: '世貿/松菸風格：動漫展、科技展、藝文展、美食祭' },
+        { id: 'dungeon_tower', kind: 'dungeon_tower', style: 'dungeon', maxFloors: 3, hasIndoor: true, name: '試煉魔塔', sign: '🗼 試煉魔塔(3F)', emoji: '🗼', color: '#f43f5e', x: 1490, y: 1825, w: 275, h: 185, doorX: 1627, doorY: 1798, radius: 118, desc: '1F–3F 多房小Boss，清完3F小Boss才可挑戰最終大Boss' },
+        { id: 'bigboss_tower', kind: 'bigboss', style: 'bigboss', bossId: 'boss_overlord', maxFloors: 3, hasIndoor: true, name: '中央核心塔', sign: '👑 核心塔(3F)', emoji: '👑', color: '#eab308', x: 2330, y: 1815, w: 265, h: 195, doorX: 2462, doorY: 1788, radius: 118, desc: '1F 守衛、2F 菁英保全、3F 核心決戰' }
+      ];
+
+      const EXPO_EXHIBITS = [
+        { id: 'anime_expo', name: '國際動漫祭', icon: '🎭', event: '參加 Cosplay 與限量簽繪會', reward: '+2 AGI, +1 屬性點', apply: (s) => { s.agi += 2; s.statPoints += 1; } },
+        { id: 'tech_expo', name: '未來科技展', icon: '🤖', event: '體驗 AI 外骨骼原型機', reward: '+3 ATK, +🪙40', apply: (s) => { s.bonusAtk += 3; s.gold += 40; } },
+        { id: 'art_expo', name: '當代藝文特展', icon: '🎨', event: '參與建築與像素原畫導覽', reward: '+2 INT, +25 EXP', apply: (s) => { s.int += 2; grantExp(s, 25); } },
+        { id: 'street_food', name: '街頭美食博覽', icon: '🍜', event: '品嚐冠軍小吃與手工肉包', reward: 'HP/MP全滿 + 肉包x2', apply: (s, st) => { s.hp = st.maxHp; s.mp = st.maxMp; s.inv.steamed_bun = (s.inv.steamed_bun || 0) + 2; } }
+      ];
+
+      const TOWER_FLOORS = {
+        1: { name: '1F 魔導迴廊', rooms: [
+          { id: 'f1_r1', name: '101 鏡像室', boss: '碎鏡小Boss', avatar: '🪞', hp: 115, atk: 16, def: 5, exp: 42, gold: 65 },
+          { id: 'f1_r2', name: '102 齒輪室', boss: '發條小Boss', avatar: '⚙️', hp: 130, atk: 18, def: 6, exp: 48, gold: 75 },
+          { id: 'f1_r3', name: '103 燭火室', boss: '灰燼小Boss', avatar: '🕯️', hp: 140, atk: 20, def: 7, exp: 55, gold: 85 }
+        ]},
+        2: { name: '2F 煉金樓層', rooms: [
+          { id: 'f2_r1', name: '201 蒸餾室', boss: '毒霧小Boss', avatar: '⚗️', hp: 170, atk: 23, def: 9, exp: 70, gold: 110 },
+          { id: 'f2_r2', name: '202 電磁室', boss: '弧光小Boss', avatar: '⚡', hp: 185, atk: 25, def: 10, exp: 78, gold: 120 },
+          { id: 'f2_r3', name: '203 秘典室', boss: '咒文書記', avatar: '📕', hp: 195, atk: 26, def: 11, exp: 85, gold: 135 }
+        ]},
+        3: { name: '3F 聖殿前廳', rooms: [
+          { id: 'f3_r1', name: '301 鐵壁廳', boss: '盾衛小Boss', avatar: '🛡️', hp: 220, atk: 29, def: 13, exp: 105, gold: 155 },
+          { id: 'f3_r2', name: '302 炎刃廳', boss: '焰刀小Boss', avatar: '🔥', hp: 235, atk: 31, def: 14, exp: 115, gold: 170 },
+          { id: 'f3_r3', name: '303 影殿', boss: '暗影小Boss', avatar: '🕶️', hp: 250, atk: 33, def: 15, exp: 130, gold: 190 }
+        ]},
+        apex: { id: 'tower_apex_boss', tag: '頂層大Boss', name: '魔塔大君・阿撒茲', avatar: '👹', hp: 480, atk: 40, def: 19, exp: 340, gold: 560, drop: 'armor_exosuit', isFinal: true }
+      };
+
+      const INDOOR_CONFIGS = {
+        dept_store: { title: '星光百貨', floorTheme: { 1: { floor: '#2b2438', wall: '#4a1d3e', accent: '#f472b6', name: '1F 禮品專櫃' }, 2: { floor: '#242938', wall: '#312e81', accent: '#fb7185', name: '2F 服飾精品' }, 3: { floor: '#332436', wall: '#581c87', accent: '#e879f9', name: '3F 璀璨彩妝' } }, spots: { 1: [{ id: 'd1', x: 430, y: 220, w: 185, h: 68, emoji: '🎁', label: '貴賓禮品組', action: 'dept_packages' }], 2: [{ id: 'd2', x: 430, y: 220, w: 185, h: 68, emoji: '👗', label: '精品服飾櫃', action: 'clothing_store' }], 3: [{ id: 'd3', x: 430, y: 220, w: 185, h: 68, emoji: '💄', label: '彩妝特賣', action: 'cosmetic_shop' }] } },
+        expo_hall: { title: '松貿會展中心', floorTheme: { 1: { floor: '#14292e', wall: '#0f766e', accent: '#2dd4bf', name: '1F 主展廳' }, 2: { floor: '#1e2238', wall: '#3730a3', accent: '#38bdf8', name: '2F 科技/動漫' }, 3: { floor: '#1a2e22', wall: '#166534', accent: '#4ade80', name: '3F 藝文/美食' } }, spots: { 1: [{ id: 'e1', x: 430, y: 220, w: 195, h: 68, emoji: '🏛️', label: '當期策展互動', action: 'expo_panel' }], 2: [{ id: 'e2', x: 430, y: 220, w: 195, h: 68, emoji: '🤖', label: '科技原型體驗', action: 'expo_mech' }], 3: [{ id: 'e3', x: 430, y: 220, w: 195, h: 68, emoji: '🍜', label: '美食祭攤位', action: 'expo_food' }] } },
+        library: { title: '市立圖書館', floorTheme: { 1: { floor: '#2a221d', wall: '#451a03', accent: '#c084fc', name: '1F 雜誌閱覽' }, 2: { floor: '#231e2c', wall: '#3b0764', accent: '#a855f7', name: '2F 典藏書庫' }, 3: { floor: '#181326', wall: '#1e1b4b', accent: '#fbbf24', name: '3F 禁書密室' } }, spots: { 1: [{ id: 'l1', x: 430, y: 220, w: 185, h: 68, emoji: '📰', label: '閱覽(+INT)', action: 'lib_mag' }], 2: [{ id: 'l2', x: 430, y: 220, w: 185, h: 68, emoji: '📚', label: '藏書選購', action: 'library_books' }], 3: [{ id: 'l3', x: 430, y: 220, w: 185, h: 68, emoji: '📜', label: '禁書強化', action: 'lib_secret' }] } },
+        hospital: { title: '聖心醫院', floorTheme: { 1: { floor: '#1e293b', wall: '#0f172a', accent: '#fb7185', name: '1F 急診中心' }, 2: { floor: '#1a2d3d', wall: '#0c4a6e', accent: '#38bdf8', name: '2F 體檢藥劑' } }, spots: { 1: [{ id: 'h1', x: 430, y: 220, w: 185, h: 68, emoji: '🩺', label: '急診治療', action: 'hosp_cure' }], 2: [{ id: 'h2', x: 320, y: 220, w: 155, h: 68, emoji: '🛏️', label: '精密體檢(+HP)', action: 'hosp_checkup' }, { id: 'h3', x: 540, y: 220, w: 155, h: 68, emoji: '🧪', label: '藥劑補給', action: 'hosp_shop' }] } },
+        police: { title: '中央警察局', floorTheme: { 1: { floor: '#1a2233', wall: '#0c4a6e', accent: '#38bdf8', name: '1F 違停領車' }, 2: { floor: '#261e30', wall: '#3b0764', accent: '#c084fc', name: '2F 教化室' } }, spots: { 1: [{ id: 'p1', x: 430, y: 220, w: 190, h: 68, emoji: '🚨', label: '罰款領車', action: 'police_tow' }], 2: [{ id: 'p2', x: 430, y: 220, w: 190, h: 68, emoji: '📋', label: '教化紀錄', action: 'police_edu' }] } },
+        gym: { title: 'IRON PULSE 健身房', floorTheme: { 1: { floor: '#1b1f2e', wall: '#1e1b4b', accent: '#818cf8', name: '1F 有氧啞鈴' }, 2: { floor: '#1f1d30', wall: '#312e81', accent: '#f59e0b', name: '2F 重訓拳擊' } }, spots: { 1: [{ id: 'g1', x: 320, y: 225, w: 155, h: 68, emoji: '🏋️‍♂️', label: '重型啞鈴', action: 'gym_dumbbell' }, { id: 'g2', x: 540, y: 225, w: 155, h: 68, emoji: '🏃‍♂️', label: '跑步機', action: 'gym_treadmill' }], 2: [{ id: 'g3', x: 320, y: 225, w: 155, h: 68, emoji: '💪', label: '臥推架', action: 'gym_bench_press' }, { id: 'g4', x: 540, y: 225, w: 155, h: 68, emoji: '🥊', label: '拳擊沙袋', action: 'gym_punch_bag' }] } },
+        dungeon_tower: { title: '試煉魔塔', floorTheme: { 1: { floor: '#231526', wall: '#4c1d3d', accent: '#f43f5e', name: '1F 魔導迴廊' }, 2: { floor: '#1a1f33', wall: '#312e81', accent: '#a855f7', name: '2F 煉金樓層' }, 3: { floor: '#29151d', wall: '#450a0a', accent: '#fbbf24', name: '3F 聖殿前廳' } }, spots: { 1: [{ id: 'f1_r1', x: 280, y: 210, w: 120, h: 64, emoji: '🪞', label: '101 碎鏡', action: 'dungeon_room' }, { id: 'f1_r2', x: 430, y: 210, w: 120, h: 64, emoji: '⚙️', label: '102 發條', action: 'dungeon_room' }, { id: 'f1_r3', x: 580, y: 210, w: 120, h: 64, emoji: '🕯️', label: '103 灰燼', action: 'dungeon_room' }], 2: [{ id: 'f2_r1', x: 280, y: 210, w: 120, h: 64, emoji: '⚗️', label: '201 毒霧', action: 'dungeon_room' }, { id: 'f2_r2', x: 430, y: 210, w: 120, h: 64, emoji: '⚡', label: '202 弧光', action: 'dungeon_room' }, { id: 'f2_r3', x: 580, y: 210, w: 120, h: 64, emoji: '📕', label: '203 咒文', action: 'dungeon_room' }], 3: [{ id: 'f3_r1', x: 265, y: 210, w: 112, h: 62, emoji: '🛡️', label: '301 盾衛', action: 'dungeon_room' }, { id: 'f3_r2', x: 430, y: 210, w: 112, h: 62, emoji: '🔥', label: '302 焰刀', action: 'dungeon_room' }, { id: 'f3_r3', x: 595, y: 210, w: 112, h: 62, emoji: '🕶️', label: '303 暗影', action: 'dungeon_room' }, { id: 'apex', x: 430, y: 330, w: 190, h: 64, emoji: '👹', label: '頂層大Boss', action: 'dungeon_apex' }] } },
+        bigboss_tower: { title: '中央核心塔', floorTheme: { 1: { floor: '#181426', wall: '#2e1065', accent: '#c084fc', name: '1F 守衛大廳' }, 2: { floor: '#221426', wall: '#4c0519', accent: '#fb7185', name: '2F 保全層' }, 3: { floor: '#1c1812', wall: '#422006', accent: '#eab308', name: '3F 核心王座' } }, spots: { 1: [{ id: 't1', x: 430, y: 220, w: 185, h: 68, emoji: '🛡️', label: '1F 裝甲警衛', action: 'tower_f1' }], 2: [{ id: 't2', x: 430, y: 220, w: 185, h: 68, emoji: '⚔️', label: '2F 菁英保全', action: 'tower_f2' }], 3: [{ id: 't3', x: 430, y: 220, w: 195, h: 72, emoji: '👑', label: '都市主宰者', action: 'tower_f3' }] } }
+      };
+
+      const CARS = {
+        bicycle: { id: 'bicycle', name: '腳踏車', emoji: '🚲', reqLv: 4, price: 80, insurancePrice: 20, spdMult: 1.24, fine: 30, desc: '移速+24%｜保費20｜罰款30' },
+        motorcycle: { id: 'motorcycle', name: '機車', emoji: '🛵', reqLv: 4, price: 150, insurancePrice: 35, spdMult: 1.44, fine: 45, desc: '移速+44%｜保費35｜罰款45' },
+        city_car: { id: 'city_car', name: '小客車', emoji: '🚗', reqLv: 4, price: 240, insurancePrice: 55, spdMult: 1.58, fine: 65, desc: '移速+58%｜保費55｜罰款65' },
+        bus: { id: 'bus', name: '公車', emoji: '🚌', reqLv: 4, price: 320, insurancePrice: 70, spdMult: 1.40, fine: 85, desc: '移速+40%｜保費70｜罰款85' },
+        sport_car: { id: 'sport_car', name: '跑車', emoji: '🏎️', reqLv: 4, price: 450, insurancePrice: 95, spdMult: 1.88, fine: 110, desc: '移速+88%｜保費95｜罰款110' }
+      };
+
+      const GYM_EQUIPMENT = [
+        { id: 'dumbbell', name: '重型啞鈴', emoji: '🏋️‍♂️', cost: 35, rewardText: '+2 STR, +15 EXP', apply: (s) => { s.str += 2; grantExp(s, 15); } },
+        { id: 'treadmill', name: '渦輪跑步機', emoji: '🏃‍♂️', cost: 30, rewardText: '+2 AGI, +15 MP', apply: (s) => { s.agi += 2; s.mp += 15; } },
+        { id: 'bench_press', name: '競技臥推架', emoji: '💪', cost: 40, rewardText: '+2 VIT, +25 HP', apply: (s) => { s.vit += 2; s.bonusHp += 25; s.hp += 25; } },
+        { id: 'punch_bag', name: '拳擊沙袋', emoji: '🥊', cost: 45, rewardText: '+2 ATK, +1 屬性點', apply: (s) => { s.bonusAtk += 2; s.statPoints += 1; } }
+      ];
+      const LIBRARY_BOOKS = [
+        { title: '《街頭格鬥學》', icon: '⚔️', cost: 40, rewardText: '+2 INT, +2 ATK', apply: (s) => { s.int += 2; s.bonusAtk += 2; } },
+        { title: '《都市決策學》', icon: '🧠', cost: 50, rewardText: '+1 屬性點, +2 INT', apply: (s) => { s.statPoints += 1; s.int += 2; } },
+        { title: '《防護科學》', icon: '💚', cost: 40, rewardText: '+2 VIT, +2 DEF', apply: (s) => { s.vit += 2; s.bonusDef += 2; } }
+      ];
+      const FIGURE_ITEMS = [
+        { name: '合金機甲公仔', emoji: '🤖', price: 85, rewardText: '+2 ATK, +15 EXP', apply: (s) => { s.bonusAtk += 2; grantExp(s, 15); } },
+        { name: '神獸典藏盒玩', emoji: '🐉', price: 130, rewardText: '+1 屬性點, +2 ATK', apply: (s) => { s.statPoints += 1; s.bonusAtk += 2; } }
+      ];
+      const CLOTHING_ITEMS = [
+        { name: '騎士皮衣', emoji: '🧥', price: 90, rewardText: '+3 DEF, +30 HP', apply: (s) => { s.bonusDef += 3; s.bonusHp += 30; s.hp += 30; } },
+        { name: '特勤機能裝', emoji: '👕', price: 145, rewardText: '+4 ATK, +4 DEF, +40 HP', apply: (s) => { s.bonusAtk += 4; s.bonusDef += 4; s.bonusHp += 40; s.hp += 40; } }
+      ];
+      const COSMETIC_ITEMS = [
+        { name: '光澤精華組', emoji: '✨', price: 75, rewardText: '+2 AGI, +2 INT', apply: (s) => { s.agi += 2; s.int += 2; } },
+        { name: '星鑽氣場盒', emoji: '💎', price: 120, rewardText: '+1 屬性點, +2 ATK', apply: (s) => { s.statPoints += 1; s.bonusAtk += 2; } }
+      ];
+      const DEPT_PACKAGES = [
+        { name: '貴賓補給組', emoji: '🎁', price: 85, rewardText: '急救包+能量劑+肉包', apply: (s) => { s.inv.mega_kit = (s.inv.mega_kit || 0) + 1; s.inv.atk_tonic = (s.inv.atk_tonic || 0) + 1; s.inv.steamed_bun = (s.inv.steamed_bun || 0) + 1; } },
+        { name: '尊榮體能課', emoji: '👑', price: 150, rewardText: '+1 屬性點, +2 ATK/DEF', apply: (s) => { s.statPoints += 1; s.bonusAtk += 2; s.bonusDef += 2; } }
+      ];
+      const ITEMS = {
+        steamed_bun: { id: 'steamed_bun', name: '熱騰騰鮮肉包', type: 'consumable', price: 22, healHp: 55, restoreMp: 18, icon: '🥟', desc: '回復 55 HP / 18 MP（暖胃滿分）' },
+        potion_hp: { id: 'potion_hp', name: '能量飲料', type: 'consumable', price: 30, healHp: 65, restoreMp: 15, icon: '🧪', desc: '回復 65 HP / 15 MP' },
+        mega_kit: { id: 'mega_kit', name: '頂級急救包', type: 'consumable', price: 70, healHp: 140, restoreMp: 35, icon: '🧰', desc: '回復 140 HP / 35 MP' },
+        atk_tonic: { id: 'atk_tonic', name: '戰神能量劑', type: 'battle_buff', price: 55, buffAtk: 8, buffDef: 2, icon: '⚡', desc: '本場 +8 ATK / +2 DEF' },
+        guard_gel: { id: 'guard_gel', name: '防護凝膠', type: 'battle_buff', price: 50, buffAtk: 2, buffDef: 8, icon: '🛡️', desc: '本場 +8 DEF / +2 ATK' },
+        expo_relic: { id: 'expo_relic', name: '會展限定藏品', type: 'junk', price: 120, atk: 0, def: 0, hp: 0, crit: 0, icon: '🏺', desc: '可於市場高價出售' },
+        weap_tonfa: { id: 'weap_tonfa', name: '電擊警棍', type: 'gear', slot: 'weapon', price: 140, atk: 9, def: 1, hp: 10, crit: 4, icon: '🪄', desc: '+9 ATK, +4% 暴擊' },
+        weap_blade: { id: 'weap_blade', name: '脈衝戰刃', type: 'gear', slot: 'weapon', price: 280, atk: 19, def: 2, hp: 25, crit: 8, icon: '🗡️', desc: '+19 ATK, +8% 暴擊' },
+        armor_vest: { id: 'armor_vest', name: '防彈背心', type: 'gear', slot: 'armor', price: 150, atk: 1, def: 7, hp: 45, crit: 2, icon: '🦺', desc: '+7 DEF, +45 HP' },
+        armor_exosuit: { id: 'armor_exosuit', name: '外骨骼甲', type: 'gear', slot: 'armor', price: 310, atk: 5, def: 15, hp: 90, crit: 5, icon: '🦾', desc: '+15 DEF, +90 HP' },
+        chip_scrap: { id: 'chip_scrap', name: '零件晶片', type: 'junk', price: 60, atk: 0, def: 0, hp: 0, crit: 0, icon: '💾', desc: '可於市場出售' }
+      };
+
+      const STREET_MOBS = [
+        { name: '街頭混混', avatar: '🕶️', hp: 62, atk: 12, def: 3, exp: 22, gold: 32, drop: 'potion_hp' },
+        { name: '失控無人機', avatar: '🛸', hp: 78, atk: 15, def: 5, exp: 28, gold: 42, drop: 'chip_scrap' },
+        { name: '狂熱塗鴉客', avatar: '🎨', hp: 88, atk: 17, def: 6, exp: 34, gold: 48, drop: 'atk_tonic' },
+        { name: '暗巷扒手', avatar: '🦝', hp: 68, atk: 14, def: 4, exp: 25, gold: 52, drop: 'steamed_bun' },
+        { name: '暴走滑板手', avatar: '🛹', hp: 82, atk: 16, def: 5, exp: 30, gold: 45, drop: 'guard_gel' },
+        { name: '霓虹駭客', avatar: '👾', hp: 92, atk: 19, def: 6, exp: 38, gold: 56, drop: 'chip_scrap' },
+        { name: '地下拳師', avatar: '🥊', hp: 105, atk: 21, def: 8, exp: 42, gold: 64, drop: 'mega_kit' }
+      ];
+
+      const BOSSES = {
+        tower_guard: { id: null, tag: '1F守衛', name: '裝甲警衛', avatar: '🛡️', hp: 150, atk: 20, def: 8, exp: 65, gold: 100, drop: 'potion_hp' },
+        tower_elite: { id: null, tag: '2F保全', name: '菁英保全長', avatar: '⚔️', hp: 245, atk: 28, def: 12, exp: 120, gold: 190, drop: 'atk_tonic' },
+        boss_overlord: { id: 'boss_overlord', tag: '大Boss', name: '都市主宰者', avatar: '👑', hp: 420, atk: 36, def: 17, exp: 260, gold: 450, drop: 'armor_exosuit', isFinal: true }
+      };
+
+      const URBAN_EVENTS = [
+        { icon: '🏛️', title: '突發展覽快報', desc: '松貿會展中心剛剛更換了主題展！', choices: [{ label: '立刻記下', run: () => { rotateExpo(true); return '會展中心已切換為新展覽！'; } }] },
+        { icon: '🥟', title: '路邊包子攤試吃', desc: '老闆塞給你一顆剛出爐的熱包子！', choices: [{ label: '收下吃掉', run: (s) => { s.inv.steamed_bun = (s.inv.steamed_bun || 0) + 1; s.hp += 30; return '獲得熱騰騰鮮肉包x1！'; } }, { label: '謝謝老闆', run: () => '繼續前進。' }] },
+        { icon: '🎒', title: '遺失的背包', desc: '路口長椅上有一個背包。', choices: [{ label: '拾取', run: (s) => { s.inv.potion_hp = (s.inv.potion_hp || 0) + 1; s.gold += 30; return '獲得飲料x1與🪙30！'; } }, { label: '離開', run: () => '繼續前進。' }] },
+        { icon: '🌧️', title: '突如其來的陣雨', desc: '你躲進騎樓避雨，順手撿到一張彩券與一把備用傘。', choices: [{ label: '兌換彩券', run: (s) => { const bonus = Math.random() < 0.5 ? 60 : 20; s.gold += bonus; return `彩券中獎 +🪙${bonus}！`; } }, { label: '擦乾繼續走', run: (s) => { s.mp += 15; return '精神一振 +15 MP！'; } }] },
+        { icon: '🎸', title: '街頭藝人快閃', desc: '地下道傳來熱血吉他聲，觀眾紛紛鼓掌。', choices: [{ label: '打賞🪙20聽歌', run: (s) => { if (s.gold < 20) return '零錢不夠，默默聽完。'; s.gold -= 20; grantExp(s, 30); s.int += 1; return '獲得靈感 +1 INT、+30 EXP！'; } }, { label: '跟著節奏練步', run: (s) => { s.agi += 1; return '身手更敏捷 +1 AGI！'; } }] },
+        { icon: '🥤', title: '故障販賣機', desc: '自動販賣機燈號閃爍，掉出兩罐飲料！', choices: [{ label: '收下飲料', run: (s) => { s.inv.potion_hp = (s.inv.potion_hp || 0) + 2; return '獲得能量飲料x2！'; } }, { label: '報修拿獎勵', run: (s) => { s.gold += 35; return '客服感謝回報 +🪙35！'; } }] },
+        { icon: '🐈', title: '橘貓帶路', desc: '一隻胖橘貓在你腳邊蹭了蹭，往巷口走去。', choices: [{ label: '跟隨橘貓', run: (s) => { s.inv.atk_tonic = (s.inv.atk_tonic || 0) + 1; grantExp(s, 20); return '在巷口發現戰神能量劑x1！'; } }, { label: '摸摸貓頭', run: (s) => { const st = getComputedStats(s); s.hp = Math.min(st.maxHp, s.hp + 45); return '被療癒了 +45 HP！'; } }] },
+        { icon: '📡', title: '空投訊號箱', desc: '屋頂垂下一個加密補給箱，似乎剛解鎖。', choices: [{ label: '開啟補給箱', run: (s) => { s.inv.mega_kit = (s.inv.mega_kit || 0) + 1; s.gold += 50; return '獲得頂級急救包x1與🪙50！'; } }, { label: '留給巡邏隊', run: (s) => { s.bonusDef += 1; return '獲得好名聲 +1 DEF！'; } }] }
+      ];
+
+      const PEDESTRIAN_STORIES = [
+        { title: '迷路的觀光客', desc: '「請問松貿會展中心怎麼走？我送你一罐飲料當謝禮！」', apply: (s) => { s.inv.potion_hp = (s.inv.potion_hp || 0) + 1; s.gold += 25; return '獲得飲料x1與🪙25！'; } },
+        { title: '外送員趕單', desc: '「幫我按一下電梯！這顆熱包子分你吃，我先衝啦！」', apply: (s) => { s.inv.steamed_bun = (s.inv.steamed_bun || 0) + 1; grantExp(s, 18); return '獲得熱肉包x1與+18 EXP！'; } },
+        { title: '街頭攝影師', desc: '「你的造型很有戲！幫你拍了張封面照，氣場大增。」', apply: (s) => { s.agi += 1; s.int += 1; return '獲得 +1 AGI、+1 INT！'; } },
+        { title: '老奶奶問路', desc: '「謝謝你扶我過馬路，孩子，這點心意收下吧。」', apply: (s) => { const st = getComputedStats(s); s.hp = Math.min(st.maxHp, s.hp + 40); s.gold += 35; return '回復 40 HP 並獲得🪙35！'; } }
+      ];
+
+      function createInitialState() {
+        return {
+          px: 240, py: 295, walkPhase: 0, timeIdx: 0, expoIdx: 0,
+          expoCycle: 0, expoClaimedCycle: -1, expoTimer: 0, expoIntervalSec: 300,
+          lv: 1, exp: 0, gold: 300, statPoints: 2,
+          str: 5, vit: 5, agi: 5, int: 5, bonusAtk: 0, bonusDef: 0, bonusHp: 0,
+          hp: 150, mp: 70,
+          eq: { weapon: 'weap_tonfa', armor: 'armor_vest' },
+          inv: { steamed_bun: 1, potion_hp: 2, atk_tonic: 1, chip_scrap: 1, weap_tonfa: 1, armor_vest: 1 },
+          defeated: {}, clearedRooms: {}, wonFinal: false,
+          distTraveled: 0, nextEventDist: 1200,
+          ownedCars: {}, carInsured: {}, carId: null, inCar: false, carX: null, carY: null, carTowed: false, towFine: 0,
+          educationCount: 0, properties: 0, hairStyle: '俐落短髮'
+        };
+      }
+
+      let state = createInitialState();
+      let indoor = null, moveTarget = null, battleSession = null, trafficHitCd = 0;
+      const keysPressed = {}, joyInput = { x: 0, y: 0 };
+
+      const TRAFFIC = [
+        { kind: 'car', emoji: '🚕', w: 46, h: 24, axis: 'x', dir: 1, speed: 145, x: 150, y: 390 },
+        { kind: 'ambulance', emoji: '🚑', w: 52, h: 26, axis: 'x', dir: -1, speed: 180, x: 2250, y: 445 },
+        { kind: 'car', emoji: '🚙', w: 46, h: 24, axis: 'x', dir: 1, speed: 155, x: 700, y: 1030 },
+        { kind: 'car', emoji: '🚗', w: 24, h: 46, axis: 'y', dir: 1, speed: 140, x: 415, y: 550 },
+        { kind: 'car', emoji: '🚚', w: 26, h: 52, axis: 'y', dir: -1, speed: 130, x: 1345, y: 1350 },
+        { kind: 'car', emoji: '🚘', w: 46, h: 24, axis: 'x', dir: 1, speed: 150, x: 950, y: 1670 }
+      ];
+
+      const PEDESTRIAN_AVATARS = ['🚶', '🧑', '👩', '🧔', '👵', '🧑‍🎓', '🧑‍💼'];
+      const PEDESTRIANS = Array.from({ length: 16 }, (_, i) => {
+        const b = BUILDINGS[i % BUILDINGS.length];
+        const cw = CROSSWALKS[i % CROSSWALKS.length];
+        const mode = i % 3 === 0 ? 'crosswalk' : 'sidewalk';
+        const sw = SIDEWALKS[i % SIDEWALKS.length];
+        return {
+          id: i, emoji: PEDESTRIAN_AVATARS[i % PEDESTRIAN_AVATARS.length], mode,
+          x: mode === 'crosswalk' ? cw.x + cw.w / 2 : Math.max(40, Math.min(WORLD_W - 40, sw.x + (i * 190) % Math.max(120, sw.w))),
+          y: mode === 'crosswalk' ? cw.y + cw.h / 2 : Math.max(40, Math.min(WORLD_H - 40, sw.y + (i * 130) % Math.max(120, sw.h))),
+          targetX: b.doorX, targetY: b.doorY, targetBldgId: b.id,
+          speed: 44 + (i % 4) * 9, phase: i * 1.1, cooldown: 0, enteringTimer: 0
+        };
+      });
+
+      function rotateExpo(announce = false) {
+        state.expoIdx = (state.expoIdx + 1) % EXPO_EXHIBITS.length;
+        state.expoCycle = (state.expoCycle || 0) + 1;
+        state.expoTimer = 0;
+        if (announce) showToast(`🏛️ 新展覽：${EXPO_EXHIBITS[state.expoIdx].name}`);
+      }
+
+      function getComputedStats(s) {
+        const wep = s.eq.weapon && ITEMS[s.eq.weapon] ? ITEMS[s.eq.weapon] : null;
+        const arm = s.eq.armor && ITEMS[s.eq.armor] ? ITEMS[s.eq.armor] : null;
+        const maxHp = 25 + s.vit * 20 + (wep?.hp || 0) + (arm?.hp || 0) + s.bonusHp + s.properties * 30;
+        const maxMp = 10 + s.agi * 8 + s.int * 6;
+        const atk = 3 + s.str * 3 + Math.floor(s.int * 1.2) + (wep?.atk || 0) + (arm?.atk || 0) + s.bonusAtk;
+        const def = Math.floor(s.vit * 2 + (wep?.def || 0) + (arm?.def || 0) + s.bonusDef);
+        const crit = Math.min(80, 5 + Math.floor(s.agi * 2.2) + Math.floor(s.int * 1.2) + (wep?.crit || 0) + (arm?.crit || 0));
+        let speed = 220 * (1 + (s.agi * 2) / 100);
+        if (!indoor && s.inCar && s.carId && CARS[s.carId]) speed *= CARS[s.carId].spdMult;
+        return { maxHp, maxMp, atk, def, crit, speed };
+      }
+
+      const getExpNeed = (lv) => Math.floor(35 + lv * lv * 14);
+      function grantExp(s, amount) {
+        s.exp += amount; let up = false;
+        while (s.exp >= getExpNeed(s.lv)) {
+          s.exp -= getExpNeed(s.lv); s.lv += 1; s.statPoints += 3; up = true;
+          const st = getComputedStats(s); s.hp = st.maxHp; s.mp = st.maxMp;
+        }
+        if (up) { soundEngine.levelUp(); showToast(`🎉 Lv.${s.lv}！+3 屬性點`); }
+      }
+
+      const isInResidential = (x, y) => ZONES.some(z => z.kind === 'residential' && x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h);
+      const isInPark = (x, y) => ZONES.some(z => z.kind === 'park' && x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h);
+      const isInParking = (x, y) => PARKING_LOTS.some(p => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+      const isOnCrosswalk = (x, y) => CROSSWALKS.some(cw => x >= cw.x - 14 && x <= cw.x + cw.w + 14 && y >= cw.y - 14 && y <= cw.y + cw.h + 14);
+
+      function getNearbyBuilding() {
+        let best = null, bestDist = Infinity;
+        for (const b of BUILDINGS) {
+          const d = Math.min(Math.hypot(state.px - b.doorX, state.py - b.doorY), Math.hypot(state.px - (b.x + b.w / 2), state.py - (b.y + b.h / 2)));
+          if (d <= b.radius && d < bestDist) { best = b; bestDist = d; }
+        }
+        return best;
+      }
+
+      function getNearbyIndoorTarget() {
+        if (!indoor) return null;
+        const b = BUILDINGS.find(x => x.id === indoor.bldgId), cfg = INDOOR_CONFIGS[indoor.bldgId];
+        if (Math.hypot(indoor.ix - ROOM_W / 2, indoor.iy - (ROOM_H - 58)) < 68) return { kind: 'exit', label: '離開', icon: '🚪' };
+        if (b.maxFloors > 1 && Math.hypot(indoor.ix - 95, indoor.iy - 270) < 74) return { kind: 'stairs', label: '樓梯', icon: '🪜' };
+        if (b.maxFloors > 1 && Math.hypot(indoor.ix - (ROOM_W - 95), indoor.iy - 270) < 74) return { kind: 'elevator', label: '電梯', icon: '🛗' };
+        for (const sp of ((cfg.spots && cfg.spots[indoor.floor]) || [])) {
+          if (Math.hypot(indoor.ix - sp.x, indoor.iy - sp.y) < 88) return { kind: 'spot', spot: sp, label: sp.label, icon: sp.emoji };
+        }
+        return null;
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toastBanner'); el.textContent = msg; el.classList.remove('hidden');
+        clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      function refreshHud() {
+        const st = getComputedStats(state);
+        state.hp = Math.max(0, Math.min(st.maxHp, state.hp));
+        state.mp = Math.max(0, Math.min(st.maxMp, state.mp));
+        document.getElementById('hudLv').textContent = state.lv;
+        document.getElementById('hudHpBar').style.width = `${Math.max(0, (state.hp / st.maxHp) * 100)}%`;
+        document.getElementById('hudGold').textContent = state.gold;
+        document.getElementById('btnCycleTime').textContent = TIME_MODES[state.timeIdx].label;
+        document.getElementById('hudDistrict').textContent = indoor
+          ? `${INDOOR_CONFIGS[indoor.bldgId].title}${indoor.floor}F`
+          : (isInPark(state.px, state.py) ? '🌳公園' : (isInResidential(state.px, state.py) ? '🏠住宅區' : '🏙️都市'));
+
+        const lamp = document.getElementById('hudCarLamp');
+        if (state.carTowed) lamp.textContent = '🚨扣車';
+        else if (state.inCar && state.carId && CARS[state.carId]) lamp.textContent = `${CARS[state.carId].emoji}${state.carInsured[state.carId] ? '🟢' : '🔴'}`;
+        else if (state.carId && CARS[state.carId]) lamp.textContent = `${CARS[state.carId].emoji}P`;
+        else lamp.textContent = '🚶';
+
+        const badge = document.getElementById('statPointBadge');
+        if (state.statPoints > 0) { badge.textContent = state.statPoints; badge.classList.remove('hidden'); }
+        else badge.classList.add('hidden');
+        document.getElementById('quickHealCount').textContent = (state.inv.steamed_bun || 0) + (state.inv.potion_hp || 0) + (state.inv.mega_kit || 0);
+
+        const floorHud = document.getElementById('indoorFloorHud');
+        if (indoor) {
+          const b = BUILDINGS.find(x => x.id === indoor.bldgId);
+          floorHud.classList.remove('hidden');
+          document.getElementById('indoorFloorBadge').textContent = `${indoor.floor}F/${b.maxFloors}F`;
+          document.getElementById('btnFloorUp').disabled = indoor.floor >= b.maxFloors;
+          document.getElementById('btnFloorDown').disabled = indoor.floor <= 1;
+        } else floorHud.classList.add('hidden');
+
+        const carBtn = document.getElementById('btnCarToggle');
+        if (!indoor && state.carId && CARS[state.carId] && !state.carTowed) {
+          carBtn.classList.remove('hidden'); carBtn.textContent = state.inCar ? '🅿️' : CARS[state.carId].emoji;
+        } else carBtn.classList.add('hidden');
+
+        const intBtn = document.getElementById('btnInteract'), tgt = indoor ? getNearbyIndoorTarget() : getNearbyBuilding();
+        const intIcon = document.getElementById('interactIcon'), intTxt = document.getElementById('interactMiniText');
+        if (tgt) {
+          intIcon.textContent = tgt.icon || tgt.emoji;
+          intTxt.textContent = indoor ? tgt.label.slice(0, 2) : (tgt.hasIndoor ? '進入' : '互動');
+          intTxt.classList.remove('hidden');
+          intBtn.classList.add('interact-ready', 'bg-amber-400', 'text-slate-950', 'border-amber-100');
+          intBtn.classList.remove('bg-slate-800/80', 'text-white', 'border-slate-500/50', 'opacity-65');
+        } else {
+          intIcon.textContent = '🔍'; intTxt.classList.add('hidden');
+          intBtn.classList.remove('interact-ready', 'bg-amber-400', 'text-slate-950', 'border-amber-100');
+          intBtn.classList.add('bg-slate-800/80', 'text-white', 'border-slate-500/50', 'opacity-65');
+        }
+      }
+
+      const MODAL_IDS = ['buildingModal', 'eventModal', 'battleModal', 'statsModal', 'bagModal', 'sysModal', 'winModal'];
+      const hasAnyModalOpen = () => MODAL_IDS.some(id => !document.getElementById(id).classList.contains('hidden'));
+      const closeTopModal = () => {
+        for (const id of ['winModal', 'sysModal', 'bagModal', 'statsModal', 'eventModal', 'buildingModal']) {
+          const el = document.getElementById(id);
+          if (!el.classList.contains('hidden')) { el.classList.add('hidden'); return true; }
+        }
+        return false;
+      };
+      const hitsBuilding = (nx, ny, pad = 14) => BUILDINGS.some(b => Math.hypot(nx - Math.max(b.x, Math.min(nx, b.x + b.w)), ny - Math.max(b.y, Math.min(ny, b.y + b.h))) < pad);
+      const hitsTree = (nx, ny, pad = 14) => TREES.some(t => Math.hypot(nx - t.x, ny - t.y) < pad + 11);
+
+      function enterIndoor(bldgId, floor = 1) {
+        const b = BUILDINGS.find(x => x.id === bldgId);
+        if (!b || !INDOOR_CONFIGS[bldgId]) return;
+        if (state.inCar) { state.inCar = false; state.carX = b.doorX; state.carY = b.doorY + 26; }
+        indoor = { bldgId, floor, ix: ROOM_W / 2, iy: ROOM_H - 125 }; moveTarget = null;
+        soundEngine.interact(); refreshHud();
+      }
+      function exitIndoor() {
+        if (!indoor) return;
+        const b = BUILDINGS.find(x => x.id === indoor.bldgId); indoor = null; moveTarget = null;
+        if (b) { state.px = b.doorX; state.py = b.doorY + 28; }
+        soundEngine.interact(); refreshHud();
+      }
+      function changeFloor(delta) {
+        if (!indoor) return;
+        const b = BUILDINGS.find(x => x.id === indoor.bldgId), next = indoor.floor + delta;
+        if (next < 1 || next > b.maxFloors) return;
+        indoor.floor = next; moveTarget = null; soundEngine.elevator(); refreshHud();
+      }
+
+      function handleCarToggle() {
+        if (indoor || hasAnyModalOpen() || !state.carId) return;
+        const car = CARS[state.carId];
+        if (state.carTowed) { showToast(`扣押中！警局1F繳🪙${state.towFine}`); return; }
+        if (state.inCar) {
+          state.inCar = false;
+          if (isInParking(state.px, state.py)) { state.carX = state.px; state.carY = state.py; showToast('🅿️ 已停入專用停車場'); }
+          else { state.carTowed = true; state.towFine = car.fine; state.carX = null; state.carY = null; soundEngine.hit(); showToast(`🚨 違停拖吊！罰款🪙${car.fine}`); }
+          refreshHud();
+        } else {
+          const tx = state.carX ?? state.px, ty = state.carY ?? state.py;
+          if (Math.hypot(state.px - tx, state.py - ty) > 85) { showToast('請走近車輛'); return; }
+          state.px = tx; state.py = ty; state.inCar = true; soundEngine.interact(); refreshHud();
+        }
+      }
+
+      function triggerPedestrianStory(ped) {
+        moveTarget = null; joyInput.x = 0; joyInput.y = 0; resetJoystickVisual();
+        const st = PEDESTRIAN_STORIES[ped.id % PEDESTRIAN_STORIES.length];
+        document.getElementById('eventIcon').textContent = ped.emoji;
+        document.getElementById('eventTitle').textContent = `${st.title}（行人劇情）`;
+        document.getElementById('eventDesc').textContent = st.desc;
+        const box = document.getElementById('eventChoices'); box.innerHTML = '';
+        const btn = document.createElement('button');
+        btn.className = 'game-btn w-full py-2 px-3 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs text-left';
+        btn.textContent = '接受互動';
+        btn.onclick = () => {
+          const res = st.apply(state); soundEngine.coin(); showToast(res);
+          document.getElementById('eventModal').classList.add('hidden'); refreshHud();
+        };
+        box.appendChild(btn);
+        document.getElementById('eventModal').classList.remove('hidden');
+      }
+
+      function updatePedestrians(dt) {
+        if (indoor || hasAnyModalOpen()) return;
+        for (const p of PEDESTRIANS) {
+          if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
+          if (p.enteringTimer > 0) {
+            p.enteringTimer -= dt;
+            if (p.enteringTimer <= 0) {
+              const nextB = BUILDINGS[Math.floor(Math.random() * BUILDINGS.length)];
+              p.x = nextB.doorX; p.y = nextB.doorY + 14;
+              const cw = CROSSWALKS[Math.floor(Math.random() * CROSSWALKS.length)];
+              p.mode = Math.random() < 0.45 ? 'crosswalk' : 'sidewalk';
+              p.targetX = cw.x + cw.w / 2; p.targetY = cw.y + cw.h / 2;
+            }
+            continue;
+          }
+          const dx = p.targetX - p.x, dy = p.targetY - p.y, dist = Math.hypot(dx, dy);
+          if (dist < 18) {
+            if (p.mode === 'crosswalk') {
+              p.mode = 'sidewalk';
+              const sw = SIDEWALKS[Math.floor(Math.random() * SIDEWALKS.length)];
+              p.targetX = Math.max(40, Math.min(WORLD_W - 40, sw.x + Math.random() * sw.w));
+              p.targetY = Math.max(40, Math.min(WORLD_H - 40, sw.y + Math.random() * sw.h));
+            } else { p.enteringTimer = 2.4 + Math.random() * 2.2; continue; }
+          } else {
+            p.x += (dx / dist) * p.speed * dt; p.y += (dy / dist) * p.speed * dt; p.phase += dt * 9;
+          }
+          if (state.inCar && state.carId && CARS[state.carId] && p.cooldown <= 0 && Math.hypot(state.px - p.x, state.py - p.y) < 28) {
+            p.cooldown = 5.5;
+            const car = CARS[state.carId], insured = !!state.carInsured[state.carId];
+            const fine = insured ? Math.min(state.gold, 25) : Math.min(state.gold, car.fine + 40);
+            state.gold -= fine; soundEngine.hit();
+            showToast(insured ? `🛡️ 開車擦撞行人！已投保自付🪙${fine}` : `🚨 開車撞到行人！未投保罰款🪙${fine}`);
+            refreshHud(); continue;
+          }
+          if (!state.inCar && p.cooldown <= 0 && Math.hypot(state.px - p.x, state.py - p.y) < 34) {
+            p.cooldown = 14;
+            if (p.id % 3 === 1) beginBattle(pickStreetEnemy(), '行人挑釁');
+            else triggerPedestrianStory(p);
+            break;
+          }
+        }
+      }
+
+      let parkHealAcc = 0;
+      function updateTraffic(dt) {
+        if (indoor || hasAnyModalOpen()) return;
+        if (isInPark(state.px, state.py)) {
+          parkHealAcc += dt;
+          if (parkHealAcc >= 2.2) { parkHealAcc = 0; const st = getComputedStats(state); state.hp = Math.min(st.maxHp, state.hp + 4); refreshHud(); }
+        }
+        if (trafficHitCd > 0) trafficHitCd = Math.max(0, trafficHitCd - dt);
+        for (const c of TRAFFIC) {
+          if (c.axis === 'x') { c.x += c.dir * c.speed * dt; if (c.x > WORLD_W + 60) c.x = -60; if (c.x < -60) c.x = WORLD_W + 60; }
+          else { c.y += c.dir * c.speed * dt; if (c.y > WORLD_H + 60) c.y = -60; if (c.y < -60) c.y = WORLD_H + 60; }
+          if (trafficHitCd <= 0 && Math.hypot(state.px - c.x, state.py - c.y) < (state.inCar ? 32 : 25)) {
+            trafficHitCd = 1.6; moveTarget = null;
+            if (state.inCar && state.carId && CARS[state.carId]) {
+              const mode = Math.random() < 0.5 ? '警察協調' : '雙方和解';
+              if (state.carInsured[state.carId]) showToast(`🛡️ ${mode}：已投保不扣錢！`);
+              else { const pay = Math.min(state.gold, 40); state.gold -= pay; showToast(`💸 ${mode}：未投保扣🪙${pay}`); }
+              refreshHud(); break;
+            }
+            const onCw = isOnCrosswalk(state.px, state.py), st = getComputedStats(state);
+            state.hp = Math.min(st.maxHp, Math.max(Math.floor(st.maxHp * 0.8), state.hp + 55));
+            if (onCw) { state.gold += 65; soundEngine.coin(); showToast('🦓 斑馬線被撞！獲賠+🪙65送醫'); }
+            else showToast(c.kind === 'ambulance' ? '🚑 救護車事故！直接送醫' : '🏥 行人被撞！送進醫院急救');
+            enterIndoor('hospital', 1); break;
+          }
+        }
+      }
+
+      function updatePlayerMovement(dt) {
+        if (hasAnyModalOpen()) return;
+        let vx = joyInput.x, vy = joyInput.y;
+        if (Math.hypot(vx, vy) < 0.08) {
+          let kx = 0, ky = 0;
+          if (keysPressed['ArrowLeft'] || keysPressed['KeyA']) kx -= 1;
+          if (keysPressed['ArrowRight'] || keysPressed['KeyD']) kx += 1;
+          if (keysPressed['ArrowUp'] || keysPressed['KeyW']) ky -= 1;
+          if (keysPressed['ArrowDown'] || keysPressed['KeyS']) ky += 1;
+          if (kx || ky) { moveTarget = null; const l = Math.hypot(kx, ky); vx = kx / l; vy = ky / l; }
+          else if (moveTarget) {
+            const dx = moveTarget.x - (indoor ? indoor.ix : state.px), dy = moveTarget.y - (indoor ? indoor.iy : state.py), d = Math.hypot(dx, dy);
+            if (d < 8) moveTarget = null; else { vx = dx / d; vy = dy / d; }
+          }
+        } else moveTarget = null;
+        const mag = Math.min(1, Math.hypot(vx, vy));
+        if (mag <= 0.02) return;
+        const step = (indoor ? 215 : getComputedStats(state).speed) * mag * dt;
+        if (indoor) {
+          indoor.ix = Math.max(58, Math.min(ROOM_W - 58, indoor.ix + vx * step));
+          indoor.iy = Math.max(115, Math.min(ROOM_H - 42, indoor.iy + vy * step));
+          state.walkPhase += dt * 10; refreshHud(); return;
+        }
+        const nx = Math.max(24, Math.min(WORLD_W - 24, state.px + vx * step));
+        const ny = Math.max(24, Math.min(WORLD_H - 24, state.py + vy * step));
+        let moved = false;
+        if (!hitsBuilding(nx, state.py) && !hitsTree(nx, state.py)) { state.px = nx; moved = true; }
+        if (!hitsBuilding(state.px, ny) && !hitsTree(state.px, ny)) { state.py = ny; moved = true; }
+        if (moved) {
+          state.walkPhase += dt * (state.inCar ? 5 : 11);
+          state.distTraveled += step; state.nextEventDist -= step;
+          if (state.nextEventDist <= 0) {
+            state.nextEventDist = 1200 + Math.random() * 700;
+            const nightBoost = state.timeIdx === 2 ? 0.56 : 0.4;
+            if (Math.random() < nightBoost) beginBattle(pickStreetEnemy(), state.timeIdx === 2 ? '夜間治安' : '街頭遭遇');
+            else openRandomEvent();
+          }
+          refreshHud();
+        }
+      }
+
+      function triggerInteract() {
+        if (hasAnyModalOpen()) return;
+        if (indoor) {
+          const tgt = getNearbyIndoorTarget(); if (!tgt) return;
+          if (tgt.kind === 'exit') return exitIndoor();
+          if (tgt.kind === 'stairs' || tgt.kind === 'elevator') return openElevatorModal();
+          return handleIndoorSpotAction(tgt.spot);
+        }
+        const b = getNearbyBuilding(); if (!b) return;
+        soundEngine.interact();
+        if (b.kind === 'car_dealer' && state.lv < (b.reqLv || 4)) { showToast(`🔒 需達 Lv.${b.reqLv}`); return; }
+        if (b.hasIndoor) return enterIndoor(b.id, 1);
+        renderBuildingModal(b);
+      }
+
+      function triggerQuickHeal() {
+        if (hasAnyModalOpen()) return; const st = getComputedStats(state);
+        if ((state.inv.steamed_bun || 0) > 0) { state.inv.steamed_bun -= 1; state.hp = Math.min(st.maxHp, state.hp + 55); state.mp = Math.min(st.maxMp, state.mp + 18); showToast('🥟 +55 HP / +18 MP'); }
+        else if ((state.inv.potion_hp || 0) > 0) { state.inv.potion_hp -= 1; state.hp = Math.min(st.maxHp, state.hp + 65); showToast('🧪 +65 HP'); }
+        else if ((state.inv.mega_kit || 0) > 0) { state.inv.mega_kit -= 1; state.hp = Math.min(st.maxHp, state.hp + 140); showToast('🧰 +140 HP'); }
+        else showToast('沒有補品');
+        refreshHud();
+      }
+
+      function openElevatorModal() {
+        const b = BUILDINGS.find(x => x.id === indoor.bldgId), cfg = INDOOR_CONFIGS[indoor.bldgId];
+        document.getElementById('bldgModalIcon').textContent = '🛗';
+        document.getElementById('bldgModalTitle').textContent = `${cfg.title}・電梯/樓梯`;
+        document.getElementById('bldgModalDesc').textContent = '選擇要前往的樓層';
+        document.getElementById('bldgModalGold').textContent = state.gold;
+        const body = document.getElementById('bldgModalBody'); body.innerHTML = '';
+        for (let f = b.maxFloors; f >= 1; f--) {
+          const cur = indoor.floor === f, btn = document.createElement('button');
+          btn.className = `game-btn w-full p-2.5 rounded-xl border flex justify-between ${cur ? 'bg-indigo-500/30 border-indigo-400' : 'bg-slate-900 border-slate-800'}`;
+          btn.innerHTML = `<span class="font-black">${f}F：${cfg.floorTheme[f].name}</span><span class="text-cyan-300">${cur ? '目前' : '前往'}</span>`;
+          btn.onclick = () => { if (!cur) { indoor.floor = f; soundEngine.elevator(); } document.getElementById('buildingModal').classList.add('hidden'); refreshHud(); };
+          body.appendChild(btn);
+        }
+        document.getElementById('buildingModal').classList.remove('hidden');
+      }
+
+      function handleIndoorSpotAction(sp) {
+        const act = sp.action, st = getComputedStats(state);
+        if (act === 'dept_packages') return renderBuildingModal(BUILDINGS.find(x => x.id === 'dept_store'));
+        if (act === 'clothing_store') return renderBuildingModal(BUILDINGS.find(x => x.id === 'clothing_store'));
+        if (act === 'cosmetic_shop') return renderBuildingModal(BUILDINGS.find(x => x.id === 'cosmetic_shop'));
+        if (act === 'expo_panel') return renderBuildingModal(BUILDINGS.find(x => x.id === 'expo_hall'));
+        if (act === 'expo_mech') { state.bonusAtk += 2; grantExp(state, 18); showToast('🤖 科技體驗 +2 ATK'); refreshHud(); return; }
+        if (act === 'expo_food') { state.hp = st.maxHp; state.mp = st.maxMp; state.inv.steamed_bun = (state.inv.steamed_bun || 0) + 1; showToast('🍜 美食祭 HP/MP全滿 + 肉包x1'); refreshHud(); return; }
+        if (act === 'library_books') return renderBuildingModal(BUILDINGS.find(x => x.id === 'library'));
+        if (act === 'hosp_shop') return renderBuildingModal(BUILDINGS.find(x => x.id === 'hospital'));
+        if (act === 'police_tow') return renderBuildingModal(BUILDINGS.find(x => x.id === 'police'));
+        if (act === 'lib_mag') { state.int += 1; grantExp(state, 18); showToast('📰 +1 INT, +18 EXP'); refreshHud(); return; }
+        if (act === 'lib_secret') { if (state.gold < 60) return showToast('需 🪙60'); state.gold -= 60; state.bonusAtk += 3; state.bonusDef += 3; state.statPoints += 1; showToast('📜 +3 ATK/DEF, +1點'); refreshHud(); return; }
+        if (act === 'hosp_cure') { state.gold = Math.max(0, state.gold - 25); state.hp = st.maxHp; state.mp = st.maxMp; showToast('🩺 治療全滿'); refreshHud(); return; }
+        if (act === 'hosp_checkup') { if (state.gold < 45) return showToast('需 🪙45'); state.gold -= 45; state.bonusHp += 35; state.hp += 35; showToast('🛏️ +35 HP'); refreshHud(); return; }
+        if (act === 'police_edu') return showToast(`📋 教化紀錄：${state.educationCount} 次`);
+        if (act === 'tower_f1') return beginBattle(BOSSES.tower_guard, '塔1F');
+        if (act === 'tower_f2') return beginBattle(BOSSES.tower_elite, '塔2F');
+        if (act === 'tower_f3') return beginBattle(BOSSES.boss_overlord, '大Boss');
+        if (act === 'dungeon_room') {
+          const rm = TOWER_FLOORS[indoor.floor].rooms.find(r => r.id === sp.id);
+          if (!rm) return;
+          return beginBattle({ id: null, roomId: rm.id, tag: `${indoor.floor}F小Boss`, name: rm.boss, avatar: rm.avatar, hp: rm.hp, atk: rm.atk, def: rm.def, exp: rm.exp, gold: rm.gold, drop: 'chip_scrap' }, rm.name);
+        }
+        if (act === 'dungeon_apex') {
+          if (!TOWER_FLOORS[3].rooms.every(r => !!state.clearedRooms[r.id])) { showToast('🔒 請先擊敗 3F 的 3 位小 Boss！'); return; }
+          return beginBattle(TOWER_FLOORS.apex, '頂層大Boss');
+        }
+        if (act.startsWith('gym_')) {
+          const eq = GYM_EQUIPMENT.find(x => x.id === act.replace('gym_', ''));
+          if (!eq || state.gold < eq.cost) return showToast(`需 🪙${eq?.cost || 0}`);
+          state.gold -= eq.cost; eq.apply(state); soundEngine.levelUp(); showToast(`${eq.emoji} ${eq.rewardText}`); refreshHud();
+        }
+      }
+
+      function renderBuildingModal(b) {
+        document.getElementById('bldgModalIcon').textContent = b.emoji;
+        document.getElementById('bldgModalTitle').textContent = b.name;
+        document.getElementById('bldgModalDesc').textContent = b.desc;
+        document.getElementById('bldgModalGold').textContent = state.gold;
+        const body = document.getElementById('bldgModalBody'); body.innerHTML = '';
+        const addRow = (title, sub, btnText, btnCls, disabled, onClick) => {
+          const r = document.createElement('div');
+          r.className = 'bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2';
+          r.innerHTML = `<div class="min-w-0"><div class="font-black text-white truncate">${title}</div><div class="text-[11px] text-slate-400 truncate">${sub}</div></div><button class="game-btn px-2.5 py-1.5 rounded-lg font-black text-[11px] shrink-0 ${btnCls}" ${disabled ? 'disabled' : ''}>${btnText}</button>`;
+          r.querySelector('button').onclick = onClick; body.appendChild(r);
+        };
+        if (b.kind === 'breakfast') {
+          const isMorning = state.timeIdx === 0;
+          addRow('🥟 熱騰騰鮮肉包 (外帶)', '回復 55 HP / 18 MP，+1 VIT', '🪙22', 'bg-amber-400 text-slate-950', state.gold < 22, () => { state.gold -= 22; state.inv.steamed_bun = (state.inv.steamed_bun || 0) + 1; state.vit += 1; soundEngine.coin(); showToast('🥟 買到熱肉包！+1 VIT'); refreshHud(); renderBuildingModal(b); });
+          addRow('🥐 晨光早鳥套餐', isMorning ? '清晨早鳥：+2 AGI, +🪙20' : '非清晨時段無早鳥加成', '🪙25', 'bg-orange-400 text-slate-950', state.gold < 25, () => { state.gold -= 25; const st = getComputedStats(state); state.hp = Math.min(st.maxHp, state.hp + 85); if (isMorning) { state.agi += 2; state.gold += 20; } soundEngine.coin(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'convenience') {
+          ['steamed_bun', 'potion_hp', 'mega_kit', 'atk_tonic'].forEach(id => { const it = ITEMS[id]; addRow(`${it.icon} ${it.name} (${state.inv[id] || 0})`, it.desc, `🪙${it.price}`, 'bg-cyan-400 text-slate-950', state.gold < it.price, () => { state.gold -= it.price; state.inv[id] = (state.inv[id] || 0) + 1; soundEngine.coin(); refreshHud(); renderBuildingModal(b); }); });
+        } else if (b.kind === 'cyber_cafe') {
+          addRow('🖥️ 開台電競特訓 (1hr)', '+2 AGI, +1 INT, +20 EXP', '🪙35', 'bg-sky-400 text-slate-950', state.gold < 35, () => { state.gold -= 35; state.agi += 2; state.int += 1; grantExp(state, 20); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); });
+          addRow('⚡ 戰隊排位賽', '獲得戰神能量劑x1 + 🪙45', '🪙20', 'bg-indigo-500 text-white', state.gold < 20, () => { state.gold -= 20; state.inv.atk_tonic = (state.inv.atk_tonic || 0) + 1; state.gold += 45; soundEngine.coin(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'barber_shop') {
+          addRow('💈 紳士短髮造型', '+2 AGI, +1 屬性點', '🪙45', 'bg-rose-400 text-slate-950', state.gold < 45, () => { state.gold -= 45; state.hairStyle = '紳士短髮'; state.agi += 2; state.statPoints += 1; soundEngine.levelUp(); showToast('💈 造型煥新 +1 屬性點'); refreshHud(); renderBuildingModal(b); });
+          addRow('✨ 霓虹挑染護髮', '+2 INT, +25 HP', '🪙55', 'bg-fuchsia-400 text-slate-950', state.gold < 55, () => { state.gold -= 55; state.hairStyle = '霓虹挑染'; state.int += 2; state.bonusHp += 25; state.hp += 25; soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'real_estate') {
+          addRow(`🏙️ 購置都市套房 (已持${state.properties}戶)`, '永久 +30 MaxHP，並立即領租金🪙80', '🪙220', 'bg-amber-400 text-slate-950', state.gold < 220, () => { state.gold -= 220; state.properties += 1; state.gold += 80; state.hp += 30; soundEngine.coin(); showToast('🏙️ 購屋成功！'); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'stadium') {
+          addRow('🏟️ 體能聯賽挑戰', '消耗🪙30，勝出獲 +2 STR/VIT + 🪙95', '🪙30', 'bg-cyan-400 text-slate-950', state.gold < 30, () => { state.gold -= 30; state.str += 2; state.vit += 2; state.gold += 95; grantExp(state, 35); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'restaurant') {
+          addRow('🍽️ 鼎味主廚餐', '回滿HP/MP + 永久+2 ATK/DEF', '🪙75', 'bg-orange-400 text-slate-950', state.gold < 75, () => { state.gold -= 75; const st = getComputedStats(state); state.bonusAtk += 2; state.bonusDef += 2; state.hp = st.maxHp; state.mp = st.maxMp; soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'night_market') {
+          const open = state.timeIdx >= 1;
+          if (!open) addRow('🏮 夜市休息中', '請點頂部切換至「午」或「晚」開攤', '未開張', 'bg-slate-700 text-white', true, () => {});
+          else {
+            addRow('🥟 炭烤爆汁鮮肉包', '獲得肉包x1 + 立即回復80HP', '🪙28', 'bg-amber-400 text-slate-950', state.gold < 28, () => { state.gold -= 28; state.inv.steamed_bun = (state.inv.steamed_bun || 0) + 1; state.hp += 80; soundEngine.coin(); refreshHud(); renderBuildingModal(b); });
+            addRow('🍢 夜市臭豆腐/烤串', '回復 120 HP / 30 MP', '🪙35', 'bg-orange-500 text-white', state.gold < 35, () => { state.gold -= 35; const st = getComputedStats(state); state.hp = Math.min(st.maxHp, state.hp + 120); state.mp = Math.min(st.maxMp, state.mp + 30); soundEngine.coin(); refreshHud(); renderBuildingModal(b); });
+            addRow('🎯 夜市套圈圈抽獎', '概率拿屬性點或會展藏品', '🪙50', 'bg-amber-400 text-slate-950', state.gold < 50, () => { state.gold -= 50; if (Math.random() < 0.35) { state.statPoints += 1; showToast('🎯 中大獎！+1 屬性點'); } else { state.inv.expo_relic = (state.inv.expo_relic || 0) + 1; showToast('🎯 獲得會展限定藏品！'); } soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); });
+          }
+        } else if (b.kind === 'expo_hall') {
+          const ex = EXPO_EXHIBITS[state.expoIdx], claimed = state.expoClaimedCycle === (state.expoCycle || 0);
+          const remainSec = Math.max(0, Math.ceil((state.expoIntervalSec || 300) - (state.expoTimer || 0)));
+          addRow(`${ex.icon} 當期：${ex.name}`, `${ex.event}｜${ex.reward}（下次換展約 ${remainSec}s）`, claimed ? '已體驗' : '體驗', claimed ? 'bg-slate-700 text-slate-300' : 'bg-teal-400 text-slate-950', claimed, () => { ex.apply(state, getComputedStats(state)); state.expoClaimedCycle = state.expoCycle || 0; soundEngine.levelUp(); showToast(`${ex.icon} 已體驗【${ex.name}】！`); refreshHud(); renderBuildingModal(b); });
+          addRow('🔄 突發輪替下一檔展覽', '切換動漫展/科技展/藝文展/美食展', '輪替', 'bg-slate-700 text-white', false, () => { rotateExpo(true); renderBuildingModal(b); });
+        } else if (b.kind === 'police') {
+          if (state.carTowed && state.carId && CARS[state.carId]) {
+            const car = CARS[state.carId];
+            addRow(`🚨 扣押：${car.emoji}${car.name}`, `罰款 🪙${state.towFine}`, '繳費領車', 'bg-amber-400 text-slate-950', state.gold < state.towFine, () => { state.gold -= state.towFine; state.carTowed = false; state.towFine = 0; state.carX = b.doorX; state.carY = b.doorY + 26; soundEngine.coin(); refreshHud(); renderBuildingModal(b); });
+          } else addRow('📋 警局檔案', `無扣押車｜教化 ${state.educationCount} 次`, '正常', 'bg-slate-700 text-white', true, () => {});
+        } else if (b.kind === 'hospital') {
+          ['steamed_bun', 'potion_hp', 'mega_kit', 'guard_gel'].forEach(id => { const it = ITEMS[id]; addRow(`${it.icon} ${it.name} (${state.inv[id] || 0})`, it.desc, `🪙${it.price}`, 'bg-amber-400 text-slate-950', state.gold < it.price, () => { state.gold -= it.price; state.inv[id] = (state.inv[id] || 0) + 1; soundEngine.coin(); refreshHud(); renderBuildingModal(b); }); });
+        } else if (b.kind === 'fire_station') {
+          addRow('🔥 消防防災特訓', '+2 DEF, +25 HP, +🪙45', '參加', 'bg-red-500 text-white', false, () => { state.bonusDef += 2; state.bonusHp += 25; state.hp += 25; state.gold += 45; grantExp(state, 20); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'library') {
+          LIBRARY_BOOKS.forEach(bk => addRow(`${bk.icon} ${bk.title}`, bk.rewardText, `🪙${bk.cost}`, 'bg-purple-400 text-slate-950', state.gold < bk.cost, () => { state.gold -= bk.cost; bk.apply(state); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); }));
+        } else if (b.kind === 'market') {
+          Object.entries(state.inv).filter(([id, cnt]) => cnt > 0 && ITEMS[id]).forEach(([id, cnt]) => { const it = ITEMS[id], sell = Math.max(15, Math.floor((it.price || 40) * 0.65)); addRow(`${it.icon} ${it.name} x${cnt}`, `出售換🪙${sell}`, '賣出', 'bg-emerald-500 text-slate-950', false, () => { state.inv[id] -= 1; state.gold += sell; soundEngine.coin(); refreshHud(); renderBuildingModal(b); }); 
+          Object.values(ITEMS).filter(it => it.price > 0 && it.type !== 'junk').forEach(it => addRow(`${it.icon} ${it.name}`, it.desc, `買🪙${it.price}`, 'bg-amber-400 text-slate-950', state.gold < it.price, () => { state.gold -= it.price; state.inv[it.id] = (state.inv[it.id] || 0) + 1; soundEngine.coin(); refreshHud(); renderBuildingModal(b); });
+        } else if (b.kind === 'car_dealer') {
+          Object.values(CARS).forEach(car => {
+            const owned = !!state.ownedCars[car.id], card = document.createElement('div');
+            card.className = 'bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5';
+            card.innerHTML = `<div class="font-black text-white">${car.emoji} ${car.name} <span class="text-[10px] text-slate-400 font-normal">${car.desc}</span></div><div class="flex gap-1.5 flex-wrap">${owned ? `<button data-a="go" class="game-btn px-3 py-1 rounded-lg bg-cyan-400 text-slate-950 font-black text-[11px]">駕駛</button>` : `<button data-a="ins" class="game-btn px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-[11px]" ${state.gold < car.price + car.insurancePrice ? 'disabled' : ''}>🛡️含保🪙${car.price + car.insurancePrice}</button><button data-a="no" class="game-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px]" ${state.gold < car.price ? 'disabled' : ''}>不保🪙${car.price}</button>`}</div>`;
+            const go = card.querySelector('[data-a="go"]'); if (go) go.onclick = () => { state.carId = car.id; state.inCar = true; state.carTowed = false; state.px = b.doorX; state.py = b.doorY + 24; document.getElementById('buildingModal').classList.add('hidden'); refreshHud(); };
+            const ins = card.querySelector('[data-a="ins"]'); if (ins) ins.onclick = () => { state.gold -= car.price + car.insurancePrice; state.ownedCars[car.id] = true; state.carInsured[car.id] = true; state.carId = car.id; state.inCar = true; state.carTowed = false; state.px = b.doorX; state.py = b.doorY + 24; soundEngine.coin(); document.getElementById('buildingModal').classList.add('hidden'); refreshHud(); };
+            const no = card.querySelector('[data-a="no"]'); if (no) no.onclick = () => { state.gold -= car.price; state.ownedCars[car.id] = true; state.carInsured[car.id] = false; state.carId = car.id; state.inCar = true; state.carTowed = false; state.px = b.doorX; state.py = b.doorY + 24; soundEngine.coin(); document.getElementById('buildingModal').classList.add('hidden'); refreshHud(); };
+            body.appendChild(card);
+          });
+        } else if (b.kind === 'figure_shop') FIGURE_ITEMS.forEach(x => addRow(`${x.emoji} ${x.name}`, x.rewardText, `🪙${x.price}`, 'bg-emerald-400 text-slate-950', state.gold < x.price, () => { state.gold -= x.price; x.apply(state); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); }));
+        else if (b.kind === 'clothing_store') CLOTHING_ITEMS.forEach(x => addRow(`${x.emoji} ${x.name}`, x.rewardText, `🪙${x.price}`, 'bg-rose-400 text-slate-950', state.gold < x.price, () => { state.gold -= x.price; x.apply(state); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); }));
+        else if (b.kind === 'cosmetic_shop') COSMETIC_ITEMS.forEach(x => addRow(`${x.emoji} ${x.name}`, x.rewardText, `🪙${x.price}`, 'bg-fuchsia-400 text-slate-950', state.gold < x.price, () => { state.gold -= x.price; x.apply(state); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); }));
+        else if (b.kind === 'dept_store') DEPT_PACKAGES.forEach(x => addRow(`${x.emoji} ${x.name}`, x.rewardText, `🪙${x.price}`, 'bg-amber-400 text-slate-950', state.gold < x.price, () => { state.gold -= x.price; x.apply(state); soundEngine.levelUp(); refreshHud(); renderBuildingModal(b); }));
+        document.getElementById('buildingModal').classList.remove('hidden');
+      }
+
+      function openRandomEvent() {
+        moveTarget = null; joyInput.x = 0; joyInput.y = 0; resetJoystickVisual();
+        const ev = URBAN_EVENTS[Math.floor(Math.random() * URBAN_EVENTS.length)];
+        document.getElementById('eventIcon').textContent = ev.icon; document.getElementById('eventTitle').textContent = ev.title; document.getElementById('eventDesc').textContent = ev.desc;
+        const box = document.getElementById('eventChoices'); box.innerHTML = '';
+        ev.choices.forEach(ch => {
+          const btn = document.createElement('button');
+          btn.className = 'game-btn w-full py-2 px-3 rounded-xl bg-amber-400 text-slate-950 font-black text-xs text-left';
+          btn.textContent = ch.label;
+          btn.onclick = () => { showToast(ch.run(state)); soundEngine.coin(); document.getElementById('eventModal').classList.add('hidden'); refreshHud(); };
+          box.appendChild(btn);
+        });
+        document.getElementById('eventModal').classList.remove('hidden');
+      }
+      function pickStreetEnemy() {
+        const b = STREET_MOBS[Math.floor(Math.random() * STREET_MOBS.length)], sc = 1 + (state.lv - 1) * 0.16;
+        return { id: null, tag: '敵人', name: b.name, avatar: b.avatar, hp: Math.round(b.hp * sc), atk: Math.round(b.atk * sc), def: Math.round(b.def * sc), exp: Math.round(b.exp * sc), gold: Math.round(b.gold * sc), drop: b.drop };
+      }
+      function beginBattle(enemy, label) {
+        moveTarget = null; joyInput.x = 0; joyInput.y = 0; resetJoystickVisual();
+        const inRes = !indoor && isInResidential(state.px, state.py);
+        battleSession = { enemy: { ...enemy, maxHp: enemy.hp }, turn: 1, buffAtk: 0, buffDef: 0, inResidential: inRes, finished: false };
+        document.getElementById('batTag').textContent = label; document.getElementById('batZoneTag').textContent = inRes ? '🏠住宅區' : (indoor ? '🏢室內' : '🏙️街區');
+        document.getElementById('batResultBox').classList.add('hidden'); document.getElementById('batActionRow').classList.remove('hidden'); document.getElementById('batLog').innerHTML = '';
+        appendBatLog(`遭遇【${enemy.name}】！`, 'text-rose-300 font-bold'); syncBatView(); document.getElementById('battleModal').classList.remove('hidden');
+      }
+      function appendBatLog(msg, cls = 'text-slate-200') { const box = document.getElementById('batLog'), p = document.createElement('div'); p.className = cls; p.textContent = msg; box.appendChild(p); box.scrollTop = box.scrollHeight; }
+      function syncBatView() {
+        if (!battleSession) return; const st = getComputedStats(state);
+        document.getElementById('batTurn').textContent = battleSession.turn; document.getElementById('batPlayerLv').textContent = state.lv;
+        document.getElementById('batPlayerHpText').textContent = `${state.hp}`; document.getElementById('batPlayerHpBar').style.width = `${Math.max(0, (state.hp / st.maxHp) * 100)}%`;
+        document.getElementById('batPlayerMpText').textContent = `${state.mp}`; document.getElementById('batEnemyName').textContent = battleSession.enemy.name;
+        document.getElementById('batEnemyAvatar').textContent = battleSession.enemy.avatar; document.getElementById('batEnemyHpText').textContent = `${Math.max(0, battleSession.enemy.hp)}`;
+        document.getElementById('batEnemyHpBar').style.width = `${Math.max(0, (battleSession.enemy.hp / battleSession.enemy.maxHp) * 100)}%`;
+        document.getElementById('batEnemyAtkText').textContent = battleSession.enemy.atk; document.getElementById('btnBatSkill').disabled = state.mp < 15 || battleSession.finished;
+      }
+      function performAtk(isSkill) {
+        if (!battleSession || battleSession.finished) return; const st = getComputedStats(state), effAtk = st.atk + battleSession.buffAtk;
+        if (isSkill) { if (state.mp < 15) return; state.mp -= 15; soundEngine.skill(); } else soundEngine.hit();
+        const crit = Math.random() * 100 < st.crit, dmg = Math.round(Math.max(4, (isSkill ? effAtk * 1.65 : effAtk) - battleSession.enemy.def * 0.45) * (crit ? 1.45 : 1));
+        battleSession.enemy.hp = Math.max(0, battleSession.enemy.hp - dmg);
+        appendBatLog(`${isSkill ? '⚡破甲' : '⚔️攻擊'} -${dmg}${crit ? '暴擊!' : ''}`, crit ? 'text-amber-300' : 'text-cyan-200');
+        if (battleSession.enemy.hp <= 0) return finishBatWin();
+        if (battleSession.inResidential && Math.random() < 0.35) return finishBatEdu();
+        setTimeout(() => {
+          if (!battleSession || battleSession.finished) return;
+          const ed = Math.max(3, Math.round(battleSession.enemy.atk - (st.def + battleSession.buffDef) * 0.55));
+          state.hp = Math.max(0, state.hp - ed); soundEngine.hit(); appendBatLog(`👾 反擊 -${ed}`, 'text-rose-300');
+          if (state.hp <= 0) return finishBatLose();
+          if (battleSession.inResidential && Math.random() < 0.25) return finishBatEdu();
+          battleSession.turn += 1; syncBatView(); refreshHud();
+        }, 220);
+        syncBatView(); refreshHud();
+      }
+      function finishBatWin() {
+        battleSession.finished = true; const en = battleSession.enemy;
+        state.gold += en.gold; grantExp(state, en.exp);
+        if (en.drop && Math.random() < 0.65) state.inv[en.drop] = (state.inv[en.drop] || 0) + 1;
+        if (en.roomId) state.clearedRooms[en.roomId] = true;
+        if (en.id) { state.defeated[en.id] = true; if (en.isFinal) state.wonFinal = true; }
+        soundEngine.coin(); document.getElementById('batActionRow').classList.add('hidden');
+        document.getElementById('batResultTitle').textContent = '🎉 勝利！'; document.getElementById('batResultDesc').textContent = `+🪙${en.gold} +${en.exp}EXP`;
+        document.getElementById('batResultBox').classList.remove('hidden'); syncBatView(); refreshHud();
+      }
+      function finishBatLose() {
+        battleSession.finished = true; state.inCar = false; state.hp = Math.max(1, Math.floor(getComputedStats(state).maxHp * 0.6));
+        document.getElementById('batActionRow').classList.add('hidden');
+        document.getElementById('batResultTitle').textContent = '🚑 送醫'; document.getElementById('batResultDesc').textContent = '醫院1F';
+        document.getElementById('batResultBox').classList.remove('hidden'); enterIndoor('hospital', 1);
+      }
+      function finishBatEdu() {
+        battleSession.finished = true; state.inCar = false; state.educationCount += 1;
+        document.getElementById('batActionRow').classList.add('hidden');
+        document.getElementById('batResultTitle').textContent = '🚓 教化'; document.getElementById('batResultDesc').textContent = `警局2F（${state.educationCount}次）`;
+        document.getElementById('batResultBox').classList.remove('hidden'); enterIndoor('police', 2);
+      }
+
+      function openStatsModal() {
+        const st = getComputedStats(state); document.getElementById('statAvailablePts').textContent = state.statPoints;
+        const list = document.getElementById('statAllocationList'); list.innerHTML = '';
+        [['str', '💪力量'], ['vit', '❤️體力'], ['agi', '⚡敏捷'], ['int', '🧠智慧']].forEach(([k, lbl]) => {
+          const r = document.createElement('div'); r.className = 'bg-slate-900 border border-slate-800 rounded-xl p-2 flex justify-between items-center';
+          r.innerHTML = `<span class="font-black text-white">${lbl}：${state[k]}</span><button class="game-btn px-2.5 py-1 rounded-lg bg-indigo-500 text-white font-black text-[11px]" ${state.statPoints <= 0 ? 'disabled' : ''}>+1</button>`;
+          r.querySelector('button').onclick = () => { if (state.statPoints <= 0) return; state.statPoints -= 1; state[k] += 1; refreshHud(); openStatsModal(); };
+          list.appendChild(r);
+        });
+        document.getElementById('statSummaryGrid').innerHTML = `<div>ATK <strong>${st.atk}</strong></div><div>DEF <strong>${st.def}</strong></div><div>暴擊 <strong>${st.crit}%</strong></div><div>造型 <strong>${state.hairStyle}</strong></div>`;
+        document.getElementById('statsModal').classList.remove('hidden');
+      }
+      function openBagModal(tab = 'items') {
+        const bi = document.getElementById('btnBagTabItems'), bc = document.getElementById('btnBagTabCars'), li = document.getElementById('bagItemList'), lc = document.getElementById('bagCarPanel');
+        if (tab === 'cars') {
+          bi.className = 'game-btn py-1.5 rounded-xl bg-slate-800 text-emerald-200 font-black text-xs'; bc.className = 'game-btn py-1.5 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs';
+          li.classList.add('hidden'); lc.classList.remove('hidden');
+          document.getElementById('bagEquipInfo').innerHTML = `<div>🪙 ${state.gold}</div><div>${state.carTowed ? '🚨扣押' : (state.inCar ? '駕駛中' : '步行中')}</div>`;
+          lc.innerHTML = ''; const ids = Object.keys(state.ownedCars).filter(id => state.ownedCars[id] && CARS[id]);
+          if (!ids.length) lc.innerHTML = '<div class="text-center text-slate-400 py-4">尚未購車（Lv.4 進車廠）</div>';
+          ids.forEach(cid => {
+            const c = CARS[cid], ins = !!state.carInsured[cid], card = document.createElement('div');
+            card.className = 'bg-slate-900 border border-cyan-500/30 rounded-xl p-2.5 flex justify-between items-center gap-2';
+            card.innerHTML = `<div><div class="font-black text-white">${c.emoji} ${c.name}</div><div class="text-[11px] ${ins ? 'text-emerald-300' : 'text-amber-300'}">${ins ? '🛡️ 已投保' : '⚠️ 未投保'}</div></div><button class="game-btn px-2.5 py-1.5 rounded-lg font-black text-[11px] ${ins ? 'bg-rose-500 text-white' : 'bg-emerald-400 text-slate-950'}">${ins ? '停止保險' : `購買保險(🪙${c.insurancePrice})`}</button>`;
+            card.querySelector('button').onclick = () => { if (ins) state.carInsured[cid] = false; else { if (state.gold < c.insurancePrice) return showToast('金幣不足'); state.gold -= c.insurancePrice; state.carInsured[cid] = true; } refreshHud(); openBagModal('cars'); };
+            lc.appendChild(card);
+          });
+        } else {
+          bi.className = 'game-btn py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs'; bc.className = 'game-btn py-1.5 rounded-xl bg-slate-800 text-cyan-200 font-black text-xs';
+          li.classList.remove('hidden'); lc.classList.add('hidden');
+          document.getElementById('bagEquipInfo').innerHTML = `<div>武器: ${ITEMS[state.eq.weapon]?.name || '無'}</div><div>防具: ${ITEMS[state.eq.armor]?.name || '無'}</div>`;
+          li.innerHTML = '';
+          Object.entries(state.inv).filter(([id, cnt]) => cnt > 0 && ITEMS[id]).forEach(([id, cnt]) => {
+            const it = ITEMS[id], isEq = state.eq.weapon === id || state.eq.armor === id, r = document.createElement('div');
+            r.className = 'bg-slate-900 border border-slate-800 rounded-xl p-2 flex justify-between items-center gap-2';
+            r.innerHTML = `<div><div class="font-black text-white">${it.icon} ${it.name} x${cnt}</div><div class="text-[11px] text-slate-400">${it.desc}</div></div><button class="game-btn px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px]" ${(it.type === 'gear' && isEq) || it.type === 'junk' ? 'disabled' : ''}>${it.type === 'gear' ? (isEq ? '已穿' : '裝備') : (it.type === 'consumable' ? '使用' : '備用')}</button>`;
+            const b = r.querySelector('button');
+            if (it.type === 'gear' && !isEq) b.onclick = () => { if (it.slot === 'weapon') state.eq.weapon = it.id; else state.eq.armor = it.id; refreshHud(); openBagModal('items'); };
+            else if (it.type === 'consumable') b.onclick = () => { const st = getComputedStats(state); state.inv[id] -= 1; state.hp = Math.min(st.maxHp, state.hp + it.healHp); state.mp = Math.min(st.maxMp, state.mp + it.restoreMp); refreshHud(); openBagModal('items'); };
+            li.appendChild(r);
+          });
+        }
+        document.getElementById('bagModal').classList.remove('hidden');
+      }
+
+      function drawDetailedBuilding(ctx, b, nowMs) {
+        const { x, y, w, h } = b;
+        ctx.fillStyle = 'rgba(0,0,0,0.48)'; ctx.beginPath(); ctx.roundRect(x + 10, y + 12, w, h, 10); ctx.fill();
+        const wallGrad = ctx.createLinearGradient(x, y, x, y + h);
+        if (b.style === 'police') { wallGrad.addColorStop(0, '#1e3a8a'); wallGrad.addColorStop(1, '#0f172a'); }
+        else if (b.style === 'hospital') { wallGrad.addColorStop(0, '#e2e8f0'); wallGrad.addColorStop(1, '#cbd5e1'); }
+        else if (b.style === 'fire') { wallGrad.addColorStop(0, '#b91c1c'); wallGrad.addColorStop(1, '#7f1d1d'); }
+        else if (b.style === 'library') { wallGrad.addColorStop(0, '#78350f'); wallGrad.addColorStop(1, '#451a03'); }
+        else if (b.style === 'dept') { wallGrad.addColorStop(0, '#312e81'); wallGrad.addColorStop(1, '#4c1d95'); }
+        else if (b.style === 'expo') { wallGrad.addColorStop(0, '#0f766e'); wallGrad.addColorStop(1, '#115e59'); }
+        else if (b.style === 'dungeon') { wallGrad.addColorStop(0, '#3b0764'); wallGrad.addColorStop(1, '#1e1b4b'); }
+        else if (b.style === 'stadium') { wallGrad.addColorStop(0, '#164e63'); wallGrad.addColorStop(1, '#0f172a'); }
+        else if (b.style === 'night_market') { wallGrad.addColorStop(0, '#7c2d12'); wallGrad.addColorStop(1, '#431407'); }
+        else { wallGrad.addColorStop(0, '#334155'); wallGrad.addColorStop(1, '#1e293b'); }
+        ctx.fillStyle = wallGrad; ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.roundRect(x + 6, y + 6, w - 12, 20, 4); ctx.fill();
+        if (b.style === 'police') {
+          const blink = Math.floor(nowMs / 260) % 2 === 0;
+          ctx.fillStyle = blink ? '#ef4444' : '#3b82f6'; ctx.fillRect(x + w / 2 - 26, y + 2, 22, 9);
+          ctx.fillStyle = blink ? '#3b82f6' : '#ef4444'; ctx.fillRect(x + w / 2 + 4, y + 2, 22, 9);
+        } else if (b.style === 'hospital') {
+          ctx.fillStyle = '#e11d48'; ctx.fillRect(x + w / 2 - 6, y + 32, 12, 34); ctx.fillRect(x + w / 2 - 17, y + 43, 34, 12);
+        }
+        ctx.strokeStyle = (b.style === 'night_market' && state.timeIdx >= 1) ? '#fb923c' : b.color; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.stroke();
+        ctx.fillStyle = 'rgba(9,13,24,0.92)'; ctx.beginPath(); ctx.roundRect(x + 8, y + h - 28, w - 16, 22, 6); ctx.fill();
+        ctx.fillStyle = (b.bossId && state.defeated[b.bossId]) ? '#34d399' : '#f8fafc';
+        ctx.font = 'bold 12px "Noto Sans TC", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(b.sign, x + w / 2, y + h - 17);
+      }
+
+      function renderIndoorScene(ctx, viewW, viewH) {
+        const b = BUILDINGS.find(x => x.id === indoor.bldgId), cfg = INDOOR_CONFIGS[indoor.bldgId], theme = cfg.floorTheme[indoor.floor] || cfg.floorTheme[1];
+        ctx.fillStyle = '#070b14'; ctx.fillRect(0, 0, viewW, viewH);
+        const sc = Math.min(viewW / ROOM_W, viewH / ROOM_H, 1.05), ox = (viewW - ROOM_W * sc) / 2, oy = (viewH - ROOM_H * sc) / 2;
+        ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc);
+        ctx.fillStyle = theme.floor; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+        ctx.fillStyle = theme.wall; ctx.fillRect(0, 0, ROOM_W, 88);
+        ctx.strokeStyle = theme.accent; ctx.lineWidth = 4; ctx.strokeRect(0, 0, ROOM_W, ROOM_H);
+        ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 21px "Noto Sans TC", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(`${cfg.title}・${theme.name}`, ROOM_W / 2, 50);
+        if (b.maxFloors > 1) {
+          ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.roundRect(35, 200, 120, 140, 12); ctx.fill(); ctx.stroke();
+          ctx.font = '32px sans-serif'; ctx.fillText('🪜', 95, 258); ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#7dd3fc'; ctx.fillText('樓梯', 95, 310);
+          ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#fbbf24';
+          ctx.beginPath(); ctx.roundRect(ROOM_W - 155, 200, 120, 140, 12); ctx.fill(); ctx.stroke();
+          ctx.font = '32px sans-serif'; ctx.fillText('🛗', ROOM_W - 95, 258); ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#fde047'; ctx.fillText('電梯', ROOM_W - 95, 310);
+        }
+        ((cfg.spots && cfg.spots[indoor.floor]) || []).forEach(sp => {
+          const isCleared = !!state.clearedRooms[sp.id];
+          ctx.fillStyle = isCleared ? 'rgba(6,78,59,0.85)' : 'rgba(15,23,42,0.92)';
+          ctx.strokeStyle = isCleared ? '#34d399' : theme.accent; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.roundRect(sp.x - sp.w / 2, sp.y - sp.h / 2, sp.w, sp.h, 14); ctx.fill(); ctx.stroke();
+          ctx.font = '24px sans-serif'; ctx.fillText(isCleared ? '✅' : sp.emoji, sp.x, sp.y - 8);
+          ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 12px "Noto Sans TC", sans-serif'; ctx.fillText(sp.label, sp.x, sp.y + 18);
+        });
+        ctx.fillStyle = 'rgba(244,63,94,0.28)'; ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(ROOM_W / 2 - 60, ROOM_H - 60, 120, 48, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fda4af'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('🚪 出口', ROOM_W / 2, ROOM_H - 32);
+        const bob = Math.sin(state.walkPhase) * 2;
+        ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(indoor.ix, indoor.iy + bob, 18, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = '26px sans-serif'; ctx.textBaseline = 'middle'; ctx.fillText('🧑', indoor.ix, indoor.iy + bob + 1);
+        ctx.restore();
+      }
+
+      function renderScene(nowMs) {
+        const canvas = document.getElementById('worldCanvas'), rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2), tw = Math.floor(rect.width * dpr), th = Math.floor(rect.height * dpr);
+        if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
+        const ctx = canvas.getContext('2d'); ctx.save(); ctx.scale(dpr, dpr);
+        const viewW = rect.width, viewH = rect.height;
+        if (indoor) { renderIndoorScene(ctx, viewW, viewH); ctx.restore(); return; }
+        const camX = Math.max(0, Math.min(WORLD_W - viewW, state.px - viewW / 2));
+        const camY = Math.max(0, Math.min(WORLD_H - viewH, state.py - viewH / 2));
+        ctx.fillStyle = '#0c1524'; ctx.fillRect(0, 0, viewW, viewH); ctx.translate(-camX, -camY);
+        ZONES.forEach(z => { ctx.fillStyle = z.fill; ctx.fillRect(z.x, z.y, z.w, z.h); ctx.strokeStyle = z.stroke; ctx.lineWidth = 2; ctx.strokeRect(z.x, z.y, z.w, z.h); ctx.fillStyle = z.textColor; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(z.label, z.x + z.w / 2, z.y + 20); });
+        PARKING_LOTS.forEach(p => { ctx.fillStyle = 'rgba(14,165,233,0.14)'; ctx.fillRect(p.x, p.y, p.w, p.h); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.strokeRect(p.x, p.y, p.w, p.h); ctx.setLineDash([]); ctx.fillStyle = '#7dd3fc'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(p.label, p.x + p.w / 2, p.y + 20); });
+        ROADS.forEach(r => { ctx.fillStyle = '#1b2538'; ctx.fillRect(r.x, r.y, r.w, r.h); });
+        SIDEWALKS.forEach(sw => { ctx.fillStyle = '#334155'; ctx.fillRect(sw.x, sw.y, sw.w, sw.h); ctx.strokeStyle = 'rgba(148,163,184,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(sw.x, sw.y, sw.w, sw.h); });
+        CROSSWALKS.forEach(cw => { ctx.fillStyle = 'rgba(248,250,252,0.72)'; const n = 6, sw = cw.w / (n * 2); for (let i = 0; i < n; i++) ctx.fillRect(cw.x + i * sw * 2 + 4, cw.y + 8, Math.max(4, sw - 2), cw.h - 16); });
+        TRAFFIC.forEach(c => { ctx.save(); ctx.translate(c.x, c.y); ctx.fillStyle = c.kind === 'ambulance' ? 'rgba(244,63,94,0.34)' : 'rgba(15,23,42,0.82)'; ctx.beginPath(); ctx.roundRect(-c.w / 2, -c.h / 2, c.w, c.h, 5); ctx.fill(); ctx.font = '18px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(c.emoji, 0, 1); ctx.restore(); });
+        PEDESTRIANS.forEach(p => { if (p.enteringTimer > 0) return; const pb = Math.sin(p.phase) * 1.6; ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.emoji, p.x, p.y + pb); });
+        TREES.forEach(t => { ctx.fillStyle = '#15803d'; ctx.beginPath(); ctx.arc(t.x, t.y, 16, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(t.x - 3, t.y - 3, 10, 0, Math.PI * 2); ctx.fill(); });
+        BUILDINGS.forEach(b => drawDetailedBuilding(ctx, b, nowMs));
+        if (!state.inCar && !state.carTowed && state.carId && state.carX != null) { ctx.font = '25px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(CARS[state.carId].emoji, state.carX, state.carY); }
+        const bob = Math.sin(state.walkPhase) * 2;
+        ctx.strokeStyle = state.inCar ? '#f59e0b' : '#22d3ee'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(state.px, state.py + bob, 17, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = '25px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText((state.inCar && state.carId) ? CARS[state.carId].emoji : '🧑', state.px, state.py + bob + 1);
+        ctx.restore();
+        const ov = TIME_MODES[state.timeIdx].overlay;
+        if (ov !== 'rgba(0,0,0,0)') { ctx.fillStyle = ov; ctx.fillRect(0, 0, viewW, viewH); }
+        const mm = document.getElementById('minimapCanvas');
+        if (mm && !mm.classList.contains('hidden')) {
+          const mctx = mm.getContext('2d'), sx = mm.width / WORLD_W, sy = mm.height / WORLD_H;
+          mctx.fillStyle = '#090e1a'; mctx.fillRect(0, 0, mm.width, mm.height);
+          mctx.fillStyle = '#243249'; ROADS.forEach(r => mctx.fillRect(r.x * sx, r.y * sy, r.w * sx, r.h * sy));
+          BUILDINGS.forEach(b => { mctx.fillStyle = b.color; mctx.fillRect(b.x * sx, b.y * sy, Math.max(2.5, b.w * sx), Math.max(2.5, b.h * sy)); });
+          mctx.fillStyle = '#38bdf8'; mctx.beginPath(); mctx.arc(state.px * sx, state.py * sy, 2.8, 0, Math.PI * 2); mctx.fill();
+        }
+      }
+
+      const resetJoystickVisual = () => { document.getElementById('joystickKnob').style.transform = 'translate(0px,0px)'; };
+      function setupJoystick() {
+        const base = document.getElementById('joystickBase'), knob = document.getElementById('joystickKnob'); let pid = null;
+        const upd = (cx, cy) => {
+          const r = base.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2, maxR = r.width * 0.36;
+          let dx = cx - mx, dy = cy - my, d = Math.hypot(dx, dy);
+          if (d > maxR && d > 0) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+          knob.style.transform = `translate(${dx}px,${dy}px)`; joyInput.x = dx / maxR; joyInput.y = dy / maxR;
+        };
+        base.addEventListener('pointerdown', e => { pid = e.pointerId; base.setPointerCapture(pid); upd(e.clientX, e.clientY); });
+        base.addEventListener('pointermove', e => { if (e.pointerId === pid) upd(e.clientX, e.clientY); });
+        const rel = e => { if (e.pointerId === pid) { pid = null; joyInput.x = 0; joyInput.y = 0; resetJoystickVisual(); } };
+        base.addEventListener('pointerup', rel); base.addEventListener('pointercancel', rel);
+      }
+
+      const SAVE_KEY = 'urban_odyssey_v8_cross_platform';
+      const saveGame = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); showToast('💾 已存檔'); } catch (_) {} };
+      const loadGame = () => { try { const r = localStorage.getItem(SAVE_KEY); if (r) state = { ...createInitialState(), ...JSON.parse(r) }; } catch (_) {} };
+      const resetGame = () => {
+        try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
+        state = createInitialState(); indoor = null; moveTarget = null;
+        document.getElementById('sysModal').classList.add('hidden');
+        document.getElementById('winModal').classList.add('hidden');
+        refreshHud();
+      };
+
+      function bindEvents() {
+        window.addEventListener('keydown', e => {
+          keysPressed[e.code] = true;
+          if (e.code === 'Escape' && closeTopModal()) return;
+          if (hasAnyModalOpen()) return;
+          if (e.code === 'Space' || e.code === 'KeyE') { e.preventDefault(); triggerInteract(); }
+          else if (e.code === 'KeyQ') { triggerQuickHeal(); }
+          else if (e.code === 'KeyM') { document.getElementById('btnToggleMap').click(); }
+        });
+        window.addEventListener('keyup', e => { keysPressed[e.code] = false; });
+        window.addEventListener('blur', () => {
+          Object.keys(keysPressed).forEach(k => { keysPressed[k] = false; });
+          joyInput.x = 0; joyInput.y = 0; resetJoystickVisual();
+        });
+        document.getElementById('btnToggleMap').onclick = e => {
+          const mm = document.getElementById('minimapCanvas'), hidden = mm.classList.toggle('hidden');
+          e.currentTarget.textContent = hidden ? '開' : '收';
+        };
+        document.getElementById('btnCycleTime').onclick = () => { state.timeIdx = (state.timeIdx + 1) % TIME_MODES.length; showToast(`時段：${TIME_MODES[state.timeIdx].name}`); refreshHud(); };
+        document.getElementById('btnInteract').onclick = triggerInteract;
+        document.getElementById('btnCarToggle').onclick = handleCarToggle;
+        document.getElementById('btnFloorUp').onclick = () => changeFloor(1);
+        document.getElementById('btnFloorDown').onclick = () => changeFloor(-1);
+        document.getElementById('btnExitBuilding').onclick = exitIndoor;
+        document.getElementById('btnPatrolFight').onclick = () => { if (!hasAnyModalOpen()) beginBattle(pickStreetEnemy(), indoor ? '室內巡邏' : '街頭巡邏'); };
+        document.getElementById('btnQuickHeal').onclick = triggerQuickHeal;
+        document.getElementById('btnOpenStats').onclick = openStatsModal;
+        document.getElementById('btnCloseStats').onclick = () => document.getElementById('statsModal').classList.add('hidden');
+        document.getElementById('btnOpenBag').onclick = () => openBagModal('items');
+        document.getElementById('btnBagTabItems').onclick = () => openBagModal('items');
+        document.getElementById('btnBagTabCars').onclick = () => openBagModal('cars');
+        document.getElementById('btnCloseBag').onclick = () => document.getElementById('bagModal').classList.add('hidden');
+        document.getElementById('btnSystem').onclick = () => document.getElementById('sysModal').classList.remove('hidden');
+        document.getElementById('btnCloseSys').onclick = () => document.getElementById('sysModal').classList.add('hidden');
+        document.getElementById('btnSound').onclick = e => { const m = soundEngine.toggleMute(); e.currentTarget.textContent = m ? '🔇 靜音' : '🔊 音效'; };
+        document.getElementById('btnManualSave').onclick = saveGame;
+        document.getElementById('btnResetGame').onclick = resetGame;
+        document.getElementById('btnCloseBldgModal').onclick = () => document.getElementById('buildingModal').classList.add('hidden');
+        document.getElementById('btnBatAtk').onclick = () => performAtk(false);
+        document.getElementById('btnBatSkill').onclick = () => performAtk(true);
+        document.getElementById('btnBatItem').onclick = () => {
+          if (!battleSession || battleSession.finished) return; const st = getComputedStats(state);
+          if ((state.inv.steamed_bun || 0) > 0) { state.inv.steamed_bun -= 1; state.hp = Math.min(st.maxHp, state.hp + 55); appendBatLog('🥟 +55HP', 'text-amber-300'); }
+          else if ((state.inv.potion_hp || 0) > 0) { state.inv.potion_hp -= 1; state.hp = Math.min(st.maxHp, state.hp + 65); appendBatLog('🧪 +65HP', 'text-emerald-300'); }
+          else if ((state.inv.atk_tonic || 0) > 0) { state.inv.atk_tonic -= 1; battleSession.buffAtk += 8; appendBatLog('⚡ +8ATK', 'text-amber-300'); }
+          syncBatView(); refreshHud();
+        };
+        document.getElementById('btnBatRun').onclick = () => {
+          if (!battleSession || battleSession.finished || battleSession.enemy.isFinal) return;
+          if (Math.random() < 0.72) { battleSession.finished = true; document.getElementById('battleModal').classList.add('hidden'); refreshHud(); }
+          else { state.hp = Math.max(1, state.hp - 10); appendBatLog('撤退失敗 -10', 'text-rose-300'); syncBatView(); refreshHud(); }
+        };
+        document.getElementById('btnCloseBattle').onclick = () => {
+          document.getElementById('battleModal').classList.add('hidden');
+          if (state.wonFinal && !document.getElementById('winModal').dataset.shown) {
+            document.getElementById('winModal').dataset.shown = '1';
+            document.getElementById('winSummaryText').textContent = `Lv.${state.lv}｜🪙${state.gold}｜教化${state.educationCount}次`;
+            document.getElementById('winModal').classList.remove('hidden');
+          }
+          refreshHud();
+        };
+        document.getElementById('btnContinueExplore').onclick = () => document.getElementById('winModal').classList.add('hidden');
+        document.getElementById('btnWinRestart').onclick = resetGame;
+        document.getElementById('worldCanvas').addEventListener('click', e => {
+          if (hasAnyModalOpen()) return; const r = e.currentTarget.getBoundingClientRect();
+          if (indoor) {
+            const sc = Math.min(r.width / ROOM_W, r.height / ROOM_H, 1.05), ox = (r.width - ROOM_W * sc) / 2, oy = (r.height - ROOM_H * sc) / 2;
+            moveTarget = { x: Math.max(58, Math.min(ROOM_W - 58, (e.clientX - r.left - ox) / sc)), y: Math.max(115, Math.min(ROOM_H - 42, (e.clientY - r.top - oy) / sc)) };
+            return;
+          }
+          const camX = Math.max(0, Math.min(WORLD_W - r.width, state.px - r.width / 2));
+          const camY = Math.max(0, Math.min(WORLD_H - r.height, state.py - r.height / 2));
+          moveTarget = { x: Math.max(24, Math.min(WORLD_W - 24, camX + e.clientX - r.left)), y: Math.max(24, Math.min(WORLD_H - 24, camY + e.clientY - r.top)) };
+        });
+        setupJoystick();
+      }
+
+      let prevTs = performance.now();
+      function loop(ts) {
+        const dt = Math.min(0.05, (ts - prevTs) / 1000); prevTs = ts;
+        if (!hasAnyModalOpen()) {
+          state.expoTimer = (state.expoTimer || 0) + dt;
+          if (state.expoTimer >= (state.expoIntervalSec || 300)) rotateExpo(true);
+        }
+        updatePedestrians(dt); updateTraffic(dt); updatePlayerMovement(dt); renderScene(ts); requestAnimationFrame(loop);
+      }
+      window.addEventListener('DOMContentLoaded', () => { bindEvents(); loadGame(); refreshHud(); requestAnimationFrame(loop); });
+    })();
+  </script>
+</body>
+</html>
